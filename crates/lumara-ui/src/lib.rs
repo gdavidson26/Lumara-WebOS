@@ -53,6 +53,7 @@ pub mod queue;
 pub mod reading;
 mod release_check;
 pub mod requests;
+pub mod scene;
 pub mod screens;
 mod screensaver;
 pub mod session;

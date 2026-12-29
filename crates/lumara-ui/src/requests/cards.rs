@@ -53,8 +53,10 @@ pub fn DiscoverCard(item: DiscoverItem, group: String) -> Element {
         },
     );
     let title = item.title.clone();
+    let nav = navigator();
     let id = format!("{group}-{}-{}", item.media_type, item.tmdb_id);
     let target = item.clone();
+    let card = id.clone();
     rsx! {
         Focusable {
             id: "{id}",
@@ -67,7 +69,10 @@ pub fn DiscoverCard(item: DiscoverItem, group: String) -> Element {
                     backdrop.url.set(bd.clone());
                 }
             },
-            onactivate: move |_| open_title(&target),
+            onactivate: move |_| {
+                let route = title_route(&target);
+                crate::scene::open_from_card(&card, move || { nav.push(route); });
+            },
             div { class: "lm-card-frame",
                 PosterArt { src: poster, title: title.clone() }
                 if let Some(tag) = tag {
@@ -98,20 +103,15 @@ pub fn PosterArt(src: Option<String>, title: String) -> Element {
     }
 }
 
-/// Opens a Seerr title: its library page when it's in the library,
+/// The page of a Seerr title: its library page when it's in the library,
 /// otherwise the Seerr title page.
-pub fn open_title(item: &DiscoverItem) {
-    let nav = navigator();
+fn title_route(item: &DiscoverItem) -> Route {
     match &item.item_id {
-        Some(id) => {
-            nav.push(Route::Details { id: id.clone() });
-        }
-        None => {
-            nav.push(Route::RequestTitle {
-                media: item.media_type.clone(),
-                tmdb: item.tmdb_id,
-            });
-        }
+        Some(id) => Route::Details { id: id.clone() },
+        None => Route::RequestTitle {
+            media: item.media_type.clone(),
+            tmdb: item.tmdb_id,
+        },
     }
 }
 
@@ -224,15 +224,17 @@ pub fn WatchlistCard(item: WatchlistItem, group: String) -> Element {
     };
     let title = item.title.clone();
     let id = format!("{group}-{}-{}", item.media_type, item.tmdb_id);
+    let card = id.clone();
     let (media, tmdb, item_id) = (item.media_type.clone(), item.tmdb_id, item.item_id.clone());
     rsx! {
         Focusable { id: "{id}", group, class: "lm-card", role: "listitem",
             label: format!("{title} {year}"),
             onactivate: move |_| {
-                match &item_id {
-                    Some(id) => { nav.push(Route::Details { id: id.clone() }); }
-                    None => { nav.push(Route::RequestTitle { media: media.clone(), tmdb }); }
-                }
+                let route = match &item_id {
+                    Some(id) => Route::Details { id: id.clone() },
+                    None => Route::RequestTitle { media: media.clone(), tmdb },
+                };
+                crate::scene::open_from_card(&card, move || { nav.push(route); });
             },
             div { class: "lm-card-frame",
                 PosterArt { src: poster, title: title.clone() }

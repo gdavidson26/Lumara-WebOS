@@ -61,13 +61,16 @@ fn TitleScreen(media: String, tmdb: u64) -> Element {
         }
     });
     use_effect(move || shown.set(details.read().clone().flatten()));
+    let entrance = crate::scene::use_entrance(move || details.read().is_some());
     let mut open = use_signal(|| Open::None);
     let mut busy = use_signal(|| false);
     // The request being declined or withdrawn, while that is asked about.
     let mut ending = use_signal(|| None::<(RequestInfo, RequestAction)>);
 
     let Some(loaded) = details.read().clone() else {
-        return rsx! { crate::fault::screens::Loading { } };
+        return rsx! {
+            div { class: if entrance.is_some() { "lm-step-wait" }, crate::fault::screens::Loading { } }
+        };
     };
     let Some(d) = loaded else {
         return rsx! { p { class: "lm-form-error", role: "alert", "{t(\"requests.title.unavailable\")}" } };
@@ -171,7 +174,7 @@ fn TitleScreen(media: String, tmdb: u64) -> Element {
 
     rsx! {
         FocusWhenReady { id: first.to_string() }
-        section { class: "lm-details",
+        section { class: "lm-details", "data-step": entrance.map(crate::scene::Entrance::attr),
             div { class: "lm-details-banner",
                 Artwork { src: back, blurhash: None, aspect: 16.0 / 9.0, alt: String::new(), class: "lm-spotlight-art".to_string() }
                 div { class: "lm-spotlight-shade" }

@@ -45,14 +45,14 @@ enum Found {
 }
 
 /// How this copy of Lumara was installed. Lumara Web (`Desktop`) is always
-/// served by the plugin. The LG app comes from Homebrew Channel or by hand; a
-/// package made for LG's store will have to say so when there is one. The other
-/// builds set their own when their platform phases add packaging, and until
-/// then count as store builds, which never check.
+/// served by the plugin. The LG app comes from Homebrew Channel or by hand,
+/// unless its package says it's the one made for LG's store. The other builds
+/// set their own when their platform phases add packaging, and until then count
+/// as store builds, which never check.
 fn distribution(platform: Platform) -> Distribution {
     match platform {
         Platform::Desktop => Distribution::Hosted,
-        Platform::WebOs => Distribution::Sideloaded,
+        Platform::WebOs if !lumara_platform::packaged::from_store() => Distribution::Sideloaded,
         _ => Distribution::Store,
     }
 }
@@ -269,14 +269,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn web_asks_the_plugin_and_an_lg_waits_for_its_first_release() {
+    fn web_asks_the_plugin_and_an_lg_asks_its_own_repository() {
         assert_eq!(
             channel(Platform::Desktop, distribution(Platform::Desktop)),
             Channel::PluginCatalogue
         );
         assert_eq!(
             channel(Platform::WebOs, distribution(Platform::WebOs)),
-            Channel::NotYet
+            Channel::GitHub("gdavidson26/Lumara-WebOS")
         );
         assert_eq!(
             channel(Platform::Tizen, distribution(Platform::Tizen)),

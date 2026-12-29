@@ -629,6 +629,43 @@ try {
       await shot('banner');
     }),
 
+    // The clock is put forward instead of waiting for minutes. Each picture
+    // stays 14 seconds, so this sees two changes.
+    run('screen saver', choices({ 'tv.screensaver': '2' }), async ({ evaluate, until, is, shot }) => {
+      await until('Home', `!!document.querySelector('.lm-hero-layer[data-state="active"] img')`);
+      await evaluate(readFileSync(join(here, 'saver.js'), 'utf8'));
+      await evaluate(`(function () { var now = Date.now; Date.now = function () { return now() + 600000; }; })()`);
+      await until('the screen saver', `(function () { var p = document.querySelector('.lm-saver-picture'); return !!p && p.complete && p.naturalWidth > 0; })()`, 9000);
+      await sleep(2500);
+      const seen = await evaluate('window.watchSaver(31000)');
+      await shot('screen-saver');
+      is('it goes through the titles, from side to side', seen.titles.length >= 3 && seen.sides.every((s, i) => i === 0 || s !== seen.sides[i - 1]), `${seen.titles.join(', ')} (${seen.sides.join(', ')})`);
+      is('it never gets darker while the picture changes', seen.least > seen.most * 0.98, `${seen.least.toFixed(3)} of ${seen.most.toFixed(3)}`);
+      is('only pictures that are ready are shown', seen.unready === 0, `${seen.unready} frames`);
+      is('titles and the clock fade, they never blink', seen.cutOff === 0 && seen.jump < 0.3, `${seen.cutOff} cut off, largest step ${seen.jump.toFixed(2)}`);
+      is('no more than three pictures at once', seen.mostPictures <= 3, seen.mostPictures);
+    }),
+
+    // One lost request must not leave the screen black until someone comes.
+    run('saver retry', choices({ 'tv.screensaver': '2' }), async ({ evaluate, until, is }) => {
+      await until('Home', `!!document.querySelector('.lm-hero-layer[data-state="active"] img')`);
+      await evaluate(`(function () {
+        var ask = window.fetch, now = Date.now;
+        window.__lost = 0;
+        window.fetch = function (what) {
+          var url = String(what && what.url || what);
+          if (/sortBy=random/i.test(url) && /limit=24/i.test(url) && window.__lost++ === 0) return Promise.reject(new TypeError('Failed to fetch'));
+          return ask.apply(this, arguments);
+        };
+        Date.now = function () { return now() + 600000; };
+      })()`);
+      await until('the screen saver', `!!document.querySelector('.lm-saver')`, 9000);
+      await sleep(1500);
+      is('without titles it shows the time', await evaluate(`window.__lost === 1 && !document.querySelector('.lm-saver-picture') && document.querySelector('.lm-saver-clock').innerText.length > 3`), 'black, with a clock');
+      const came = await until('a picture after all', `(function () { var p = document.querySelector('.lm-saver-picture[data-state="active"]'); return !!p && p.complete && p.naturalWidth > 0; })()`, 20000).then(() => true, () => false);
+      is('it asks again and shows them', came, `${await evaluate('window.__lost')} requests`);
+    }),
+
     run('updates', choices({}), async ({ evaluate, until, click, text, shot, focused, ok, back, down, up, is, send }) => {
       const kept = `Object.keys(localStorage).filter(function (k) { return k.indexOf('lumara.version.seen.') === 0; })`;
       await until('this version is noted', `${kept}.length === 1`);
@@ -863,6 +900,109 @@ try {
       is('and Back returns to it, not to its page', true, await focused());
     }),
 
+    // A poster steps in as its page opens, and Play dims that page's picture
+    // while the film opens. Also without either, for people who want no motion.
+    ...['standard', 'lite', 'off'].map((motion) => run(`scenes ${motion}`, choices({ 'appearance.motion': motion }),
+      async ({ send, evaluate, until, shot, focused, ok, back, down, up, right, is }) => {
+        const still = motion === 'off';
+        await evaluate(readFileSync(join(here, 'scene.js'), 'utf8'));
+        const watch = async (ms, act) => { const seen = evaluate(`window.watchScene(${ms}).then(JSON.stringify)`); await sleep(120); await act(); return JSON.parse(await seen); };
+        const near = (a, b, by) => a.every((n, i) => Math.abs(n - b[i]) <= by);
+        const round = (b) => b && b.map(Math.round).join(' ');
+        const steps = (list) => list.slice(1).map((b, i) => Math.max(...b.map((n, k) => Math.abs(n - list[i][k]))));
+
+        await until('something focused', `!!document.activeElement.getAttribute('data-focus-id')`);
+        for (let i = 0; i < 4 && !/-m-/.test(await focused()); i++) await down();
+        await right();
+        await until('its poster', `(function () { var i = document.activeElement.querySelector('.lm-card-art img'); return i && i.complete && i.naturalWidth > 0; })()`);
+        await sleep(500);
+        const card = JSON.parse(await evaluate(`(function () { var r = document.activeElement.querySelector('.lm-card-frame').getBoundingClientRect(); return JSON.stringify([r.left, r.top, r.width, r.height]); })()`));
+        const open = await watch(1500, ok);
+        const poster = open.filter((f) => f.poster), last = open[open.length - 1];
+        const page = open.find((f) => f.body);
+        if (still) {
+          is('no poster moves', poster.length === 0, `${poster.length} frames with it`);
+          is('the page is there at once', page && page.body.shown === 1 && page.banner.shown === 1, page && `${page.body.shown} and ${page.banner.shown}`);
+        } else {
+          is('the poster starts where it was', poster.length > 0 && near(poster[0].poster.box, card, 12), `card ${round(card)}, first ${poster.length && round(poster[0].poster.box)}`);
+          is('and its picture is there', poster.every((f) => f.posterReady), `${poster.filter((f) => !f.posterReady).length} of ${poster.length} frames without it`);
+          const wide = poster.map((f) => f.poster.box[2]);
+          is('it comes closer', Math.max(...wide) > card[2] * 1.4 && wide.every((w, i) => !i || w >= wide[i - 1] - 0.5), `${Math.round(card[2])} to ${Math.round(Math.max(...wide))} px in ${poster.length} frames`);
+          is('and is gone soon after the page is there', poster[poster.length - 1].at - Math.max(poster[0].at, page.at) < 600 && !last.poster, `${Math.round(poster[poster.length - 1].at - page.at)} ms after it, ${Math.round(poster[poster.length - 1].at - poster[0].at)} in all`);
+          const empty = open.filter((f) => f.at >= poster[0].at && !(f.poster && f.poster.shown > 0.1) && !(f.banner && f.banner.shown > 0.5));
+          is('the page is up before it leaves', empty.length === 0, `${empty.length} frames with neither`);
+          if (motion === 'lite') is('the page is whole under the poster', page.body.shown === 1 && page.banner.shown === 1, `${page.body.shown} and ${page.banner.shown} on the first frame`);
+          else is('the words fade in', page.body.shown < 0.2, `${page.body.shown} on the first frame`);
+        }
+        // Without motion the line shows as soon as the page is asked for.
+        if (!still) is('no loading line flashes', !open.some((f) => f.loading), `${open.filter((f) => f.loading).length} frames`);
+        is('the page ends up whole', last.body.shown === 1 && last.banner.shown === 1 && !last.sideways, `${last.body.shown} and ${last.banner.shown}`);
+        await shot(`scene-page-${motion}`);
+
+        // Play. The clip is held for a moment, as a TV takes to open a film.
+        await until('Play', `document.activeElement.getAttribute('data-focus-id') === 'details-primary'`);
+        const lights = async (from) => {
+          const seen = await watch(1300, ok), at = seen.findIndex((f) => f.over || f.player);
+          const before = seen[at - 1], first = seen[at], dark = seen.slice(at).filter((f) => f.picture);
+          if (still) {
+            is(`${from}: nothing moves`, new Set(dark.map((f) => round(f.picture.box))).size <= 1, `${new Set(dark.map((f) => round(f.picture.box))).size} places`);
+            return;
+          }
+          is(`${from}: the picture carries on`, first.picture && first.picture.ready && first.picture.shown > 0.85 && near(first.picture.box, before.picture.box, 14),
+            `${round(before.picture.box)} to ${first.picture && round(first.picture.box)}, at ${first.picture && first.picture.shown}`);
+          is(`${from}: never black`, seen.slice(at).every((f) => f.picture && f.picture.ready && f.picture.shown > 0.3) , `${seen.slice(at).filter((f) => !f.picture || !f.picture.ready || f.picture.shown <= 0.3).length} of ${seen.length - at} frames`);
+          is(`${from}: the name carries on`, first.name && near(first.name.box, before.name.box, 30), `${round(before.name.box)} to ${first.name && round(first.name.box)}`);
+          is(`${from}: the player is there in the end`, seen[seen.length - 1].player && !(await evaluate(`!!document.querySelector('.lm-scene-over')`)), 'nothing left on top');
+          const end = seen[seen.length - 1], mid = end.name.box[0] + end.name.box[2] / 2;
+          is(`${from}: and ends in the middle`, Math.abs(mid - 960) < 3 && end.name.box[1] > 200 && end.name.box[1] + end.name.box[3] < 500, round(end.name.box));
+          is(`${from}: dimmed`, Math.abs(end.picture.shown - 0.38) < 0.01, `${end.picture.shown}`);
+          const jump = Math.max(...steps(dark.map((f) => f.picture.box)));
+          is(`${from}: the picture glides`, jump < 40, `largest step ${Math.round(jump)} px`);
+        };
+        await evaluate(`HTMLMediaElement.prototype.play = function () { return new Promise(function () {}); }`);
+        await lights('page');
+        await shot(`scene-lights-${motion}`);
+        await back();
+        await until('the page again', `!document.querySelector('.lm-player') && !!document.querySelector('[data-focus-id="details-primary"]')`);
+        is('Back shows the page at once', await evaluate(`getComputedStyle(document.querySelector('.lm-details-body')).opacity`) === '1' && !(await evaluate(`!!document.querySelector('[data-step]')`)), 'words at full strength, no entrance');
+        await back();
+        // Home goes back to the card first; then up with the remote, which
+        // brings the whole banner into view.
+        await until('the card again', `!!document.querySelector('[data-focus-id="hero-play"]') && document.activeElement.classList.contains('lm-card')`);
+        for (let i = 0; i < 6 && !/^hero-/.test(await focused()); i++) { await sleep(300); await up(); }
+        await evaluate(`document.querySelector('[data-focus-id="hero-play"]').focus()`);
+        await until('the banner', `(function () { var i = document.querySelector('.lm-hero-layer[data-state="active"] img'), l = document.querySelector('.lm-hero-text[data-state="active"] .lm-logo'); return i && i.complete && i.naturalWidth > 0 && l && l.complete && l.naturalWidth > 0; })()`);
+        await sleep(900);
+        await lights('banner');
+        if (motion === 'standard') {
+          // A server that takes its time: the poster waits for the page.
+          await back();
+          await until('Home again', `document.querySelectorAll('.lm-card').length > 6 && !document.querySelector('.lm-player')`);
+          await sleep(500);
+          await evaluate(`[].find.call(document.querySelectorAll('.lm-card[data-focus-id*="-m-"]'), function (c) { var i = c.querySelector('img'), r = c.getBoundingClientRect(); return i && i.complete && i.naturalWidth > 0 && r.left >= 0 && r.right <= innerWidth; }).focus()`);
+          await sleep(300);
+          const net = (latency) => send('Network.emulateNetworkConditions', { offline: false, latency, downloadThroughput: -1, uploadThroughput: -1 });
+          await net(1100);
+          const slow = await watch(3000, ok);
+          await net(0);
+          const from = slow.findIndex((f) => f.poster), bare = slow.slice(from).filter((f) => !(f.poster && f.poster.shown > 0.1) && !f.body);
+          is('slow server: the poster waits for the page', from >= 0 && bare.length === 0 && slow[slow.length - 1].body && !slow[slow.length - 1].poster, `${bare.length} frames with neither, page after ${(slow.find((f) => f.body) || {}).at} ms`);
+          is('slow server: no loading line flashes', !slow.some((f) => f.loading), `${slow.filter((f) => f.loading).length} frames`);
+          await evaluate(`window.__lumaraGo('/')`);
+        }
+        if (!shots || still) return;
+        // Slowed down, for a look at the way there.
+        await back();
+        await send('Animation.enable'); await send('Animation.setPlaybackRate', { playbackRate: 0.08 });
+        await until('Home once more', `!!document.querySelector('[data-focus-id="hero-play"]')`);
+        await evaluate(`document.querySelector('[data-focus-id="${await evaluate(`[].find.call(document.querySelectorAll('.lm-card[data-focus-id*="-m-"]'), function (c) { var i = c.querySelector('img'); return i && i.complete && i.naturalWidth > 0; }).getAttribute('data-focus-id')`)}"]').focus()`);
+        await sleep(400);
+        await ok();
+        for (const n of [1, 2, 3]) { await sleep(700); await shot(`way-step-${motion}-${n}`); }
+        await until('Play', `document.activeElement.getAttribute('data-focus-id') === 'details-primary'`, 9000);
+        await sleep(5000); await ok();
+        for (const n of [1, 2, 3]) { await sleep(n === 1 ? 300 : 1500); await shot(`way-lights-${motion}-${n}`); }
+      })),
     run('back', choices({}), async ({ evaluate, until, shot, focused, ok, back, down, right, is }) => {
       // Down to a row of posters, three to the right, open it, and back.
       await until('something focused', `/^(?!BODY)/.test(document.activeElement.tagName) && !!document.activeElement.getAttribute('data-focus-id')`);

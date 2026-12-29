@@ -63,8 +63,9 @@ impl Channel {
 /// ahead of time); fill it in then, in the format of [`PLUGIN_REPO`].
 fn sideload_repo(platform: Platform) -> Option<&'static str> {
     match platform {
-        Platform::WebOs
-        | Platform::Tizen
+        // Public since 1.0.0 (2026-12-28).
+        Platform::WebOs => Some("gdavidson26/Lumara-WebOS"),
+        Platform::Tizen
         | Platform::AndroidTv
         | Platform::AndroidMobile
         | Platform::FireTvAndroid
@@ -191,7 +192,13 @@ mod tests {
         );
         for p in [Platform::WebOs, Platform::Tizen, Platform::AndroidTv] {
             assert_eq!(channel(p, Distribution::Store), Channel::Store);
-            // No release repository exists yet for any app but the plugin.
+        }
+        assert_eq!(
+            channel(Platform::WebOs, Distribution::Sideloaded),
+            Channel::GitHub("gdavidson26/Lumara-WebOS")
+        );
+        // The others have no release repository yet.
+        for p in [Platform::Tizen, Platform::AndroidTv] {
             assert_eq!(channel(p, Distribution::Sideloaded), Channel::NotYet);
             assert!(!Channel::NotYet.can_check());
         }

@@ -52,8 +52,10 @@ pub fn svg(id: &str, title: &str, kind: &str) -> String {
         _ => (1280, 720),
     };
     if kind == "Logo" {
+        // A long name gets smaller letters: a real logo isn't cut off either.
+        let size = (1200 / title.chars().count().max(1)).clamp(24, 96);
         return format!(
-            r##"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}"><text x="50%" y="58%" text-anchor="middle" font-family="Georgia, serif" font-size="96" font-weight="700" fill="#ffffff" letter-spacing="2">{}</text></svg>"##,
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}"><text x="50%" y="58%" text-anchor="middle" font-family="Georgia, serif" font-size="{size}" font-weight="700" fill="#ffffff" letter-spacing="2">{}</text></svg>"##,
             esc(title)
         );
     }

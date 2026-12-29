@@ -244,7 +244,12 @@ mod tests {
     fn every_style_value_used_is_set_somewhere() {
         let css = include_str!("../assets/lumara.css");
         // Set from code, on the element that needs them.
-        let from_code = [include_str!("app.rs"), include_str!("theme.rs")].concat();
+        let from_code = [
+            include_str!("app.rs"),
+            include_str!("theme.rs"),
+            include_str!("scene.rs"),
+        ]
+        .concat();
         let missing: std::collections::BTreeSet<&str> = css
             .split("var(")
             .skip(1)

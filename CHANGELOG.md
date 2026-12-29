@@ -5,6 +5,19 @@ All notable changes to Lumara for LG webOS are documented here. Entries are gene
 highlights from `UNRELEASED.md`. Versions follow [Semantic Versioning](https://semver.org) and
 are tagged `webos-v<version>`.
 
+## 1.0.1 (2026-12-29)
+
+### Improvements
+
+- **Random:** Pick again slides the next title in once its poster is ready, and never suggests the same title twice in a row. The dialog and its buttons no longer jump around while it picks.
+- **Opening a title:** The poster you choose comes toward you and melts into its page, where the picture and the words follow.
+- **Pressing Play:** The page's picture dims like a cinema and the title moves to the middle while the film opens, instead of the screen going black first.
+
+### Fixes
+
+- **Updates:** "Check for updates" in Settings, About now finds new versions of the LG app. In 1.0.0 it always said there was no public release yet.
+- **Screen saver:** Changing from one title to the next is now a smooth fade. The picture used to flash and the name disappeared at once. It also no longer stays black when the server misses its first request for titles.
+
 ## 1.0.0 (2026-12-29)
 
 ### Features

@@ -49,6 +49,7 @@ pub mod perf;
 pub mod pictures;
 pub mod player;
 pub mod reveal;
+pub mod scene;
 pub mod socket;
 pub mod storage;
 pub mod tv;

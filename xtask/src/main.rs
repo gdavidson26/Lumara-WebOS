@@ -60,8 +60,9 @@ COMMANDS:
     package jellyfin-plugin [--base-url URL] [--tag-prefix P] [--image-url URL]
                           Plugin zips (Jellyfin 12 + 10.11) with Lumara Web, manifest.json, SHA256SUMS
     package web           Lumara Web on its own (Lumara-Web-<version>.zip) for static hosting
-    package webos [--dev] [--skip-build]
-                          LG webOS package (.ipk) in dist/webos. --dev: own app ID, developer panel
+    package webos [--store | --dev] [--skip-build]
+                          LG webOS package (.ipk) in dist/webos. --dev: own app ID, developer panel;
+                          --store: the copy for LG's Content Store, which never looks for updates
                           (--dev --wasm packs the WebAssembly bundle, to compare on a TV)
     package webos-probe [--skip-build]
                           Test page that shows what a real LG TV allows (never released)

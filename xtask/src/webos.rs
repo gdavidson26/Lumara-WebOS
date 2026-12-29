@@ -37,6 +37,9 @@ const MAX_BYTES: u64 = 10 * 1024 * 1024;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Release,
+    /// The release again, for LG's Content Store. The only difference is a mark
+    /// in the page: LG's store updates the app, so it must not check itself.
+    Store,
     Dev,
     Probe,
 }
@@ -45,7 +48,7 @@ impl Kind {
     /// The app ID. Permanent once published, so release and test builds never share one.
     fn app_id(self) -> String {
         match self {
-            Kind::Release => lumara_core::APP_ID.to_string(),
+            Kind::Release | Kind::Store => lumara_core::APP_ID.to_string(),
             Kind::Dev => lumara_core::DEV_APP_ID.to_string(),
             Kind::Probe => format!("{}.probe", lumara_core::APP_ID),
         }
@@ -53,7 +56,7 @@ impl Kind {
 
     fn title(self) -> &'static str {
         match self {
-            Kind::Release => "Lumara",
+            Kind::Release | Kind::Store => "Lumara",
             Kind::Dev => "Lumara DEV",
             Kind::Probe => "Lumara probe",
         }
@@ -63,18 +66,26 @@ impl Kind {
     fn file_stem(self, version: &str) -> String {
         match self {
             Kind::Release => format!("Lumara-webOS-{version}"),
+            Kind::Store => format!("Lumara-webOS-{version}-store"),
             Kind::Dev => format!("Lumara-webOS-{version}-dev"),
             Kind::Probe => "Lumara-webOS-probe".to_string(),
         }
+    }
+
+    /// Whether this package goes to people, rather than to a test TV.
+    fn is_public(self) -> bool {
+        matches!(self, Kind::Release | Kind::Store)
     }
 }
 
 /// `cargo xtask package webos`.
 pub fn package(root: &Path, args: &[String]) -> Result<(), String> {
-    let kind = if args.iter().any(|a| a == "--dev") {
-        Kind::Dev
-    } else {
-        Kind::Release
+    let has = |flag: &str| args.iter().any(|a| a == flag);
+    let kind = match (has("--dev"), has("--store")) {
+        (true, true) => return Err("--dev and --store don't go together".into()),
+        (true, false) => Kind::Dev,
+        (false, true) => Kind::Store,
+        (false, false) => Kind::Release,
     };
     let wasm = args.iter().any(|a| a == "--wasm");
     if wasm && kind != Kind::Dev {
@@ -136,7 +147,7 @@ fn make(root: &Path, kind: Kind, wasm: bool) -> Result<(), String> {
         copy_notices(root, &stage.join("THIRD_PARTY_NOTICES"))?;
         platform.join("appinfo.json")
     };
-    let suffix = if kind == Kind::Release { "" } else { "-dev" };
+    let suffix = if kind.is_public() { "" } else { "-dev" };
     for icon in ["icon", "largeIcon"] {
         copy(
             &platform.join(format!("icons/{icon}{suffix}.png")),
@@ -150,7 +161,11 @@ fn make(root: &Path, kind: Kind, wasm: bool) -> Result<(), String> {
     if kind != Kind::Probe {
         let page = stage.join("index.html");
         let html = fs::read_to_string(&page).map_err(|e| format!("index.html: {e}"))?;
-        fs::write(&page, stamp_version(&html, &version)?).map_err(|e| e.to_string())?;
+        let mut html = stamp(&html, "lumara-version", &version)?;
+        if kind == Kind::Store {
+            html = stamp(&html, "lumara-store", "yes")?;
+        }
+        fs::write(&page, html).map_err(|e| e.to_string())?;
     }
     let text = serde_json::to_string_pretty(&info).map_err(|e| e.to_string())?;
     fs::write(stage.join("appinfo.json"), text + "\n").map_err(|e| e.to_string())?;
@@ -182,9 +197,9 @@ fn make(root: &Path, kind: Kind, wasm: bool) -> Result<(), String> {
         ));
     }
     let sha256 = hex(&sha2::Sha256::digest(&bytes));
-    let release = kind == Kind::Release;
-    let inside = crate::ipk::check(root, &ipk, &kind.app_id(), &version, release)?;
-    if release {
+    let inside = crate::ipk::check(root, &ipk, &kind.app_id(), &version, kind.is_public())?;
+    // LG's store has its own listing; these files are for Homebrew.
+    if kind == Kind::Release {
         let file = format!("{}.ipk", kind.file_stem(&version));
         let package = crate::homebrew::Package {
             info: &info,
@@ -268,14 +283,15 @@ fn app_info(template: &str, kind: Kind, version: &str) -> Result<Map<String, Val
     Ok(info)
 }
 
-/// Writes the app's version into the page, for Settings > About.
-fn stamp_version(html: &str, version: &str) -> Result<String, String> {
-    const EMPTY: &str = r#"<meta name="lumara-version" content="">"#;
-    if html.matches(EMPTY).count() != 1 {
-        return Err(format!("index.html must have {EMPTY} exactly once"));
+/// Fills one of the page's empty tags, which the app reads when it starts
+/// (`lumara_platform::packaged`).
+fn stamp(html: &str, name: &str, value: &str) -> Result<String, String> {
+    let empty = format!(r#"<meta name="{name}" content="">"#);
+    if html.matches(&empty).count() != 1 {
+        return Err(format!("index.html must have {empty} exactly once"));
     }
-    let filled = format!(r#"<meta name="lumara-version" content="{version}">"#);
-    Ok(html.replace(EMPTY, &filled))
+    let filled = format!(r#"<meta name="{name}" content="{value}">"#);
+    Ok(html.replace(&empty, &filled))
 }
 
 /// Every file the manifest names must be in the package.
@@ -308,11 +324,25 @@ mod tests {
     }
 
     #[test]
-    fn the_page_gets_the_version_once() {
+    fn the_page_gets_its_marks_once() {
         let page = include_str!("../../crates/lumara-app/tv/index.html");
-        let stamped = stamp_version(page, "1.2.3").unwrap();
+        let stamped = stamp(page, "lumara-version", "1.2.3").unwrap();
         assert!(stamped.contains(r#"<meta name="lumara-version" content="1.2.3">"#));
-        assert!(stamp_version(&stamped, "1.2.4").is_err());
+        assert!(stamp(&stamped, "lumara-version", "1.2.4").is_err());
+        // The store mark is separate, and empty unless asked for.
+        assert!(stamped.contains(r#"<meta name="lumara-store" content="">"#));
+        let store = stamp(&stamped, "lumara-store", "yes").unwrap();
+        assert!(store.contains(r#"<meta name="lumara-store" content="yes">"#));
+    }
+
+    #[test]
+    fn the_store_package_is_the_same_app_under_another_file_name() {
+        assert_eq!(Kind::Store.app_id(), Kind::Release.app_id());
+        assert_eq!(Kind::Store.title(), Kind::Release.title());
+        assert_ne!(
+            Kind::Store.file_stem("1.0.0"),
+            Kind::Release.file_stem("1.0.0")
+        );
     }
 
     #[test]

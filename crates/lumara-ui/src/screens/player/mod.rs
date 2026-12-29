@@ -131,6 +131,8 @@ pub fn Player(id: String, start: u64) -> Element {
 #[component]
 fn PlayerScreen(id: String, start: u64) -> Element {
     let conn = use_connection();
+    // The page Play was pressed on, to dim until the film moves.
+    let lights = use_hook(|| crate::scene::take_lights(&id));
     // Move the play queue on (or drop it) now that this title is playing.
     let queue = crate::queue::use_play_queue();
     let arrive_id = id.clone();
@@ -1531,9 +1533,15 @@ fn PlayerScreen(id: String, start: u64) -> Element {
             }
             // Dark until the film really moves, then the picture fades in.
             div { class: "lm-player-opening", "data-on": if opening.read().covers() { "true" } else { "false" }, "aria-hidden": "true",
+                "data-lit": if lights.is_some() && !opened_once() { "true" },
                 ontransitionend: move |_| if !opening.peek().covers() { opened_once.set(true) },
-                if !opened_once() && let Some(p) = p_ok.as_ref() {
-                    controls::OpeningArt { item: p.item.clone() }
+                if !opened_once() {
+                    if let Some(lit) = lights.clone() {
+                        // A message has the middle to itself.
+                        controls::LightsDown { lit: if error.read().is_some() || matches!(state, Some(Err(_))) { lit.nameless() } else { lit } }
+                    } else if let Some(p) = p_ok.as_ref() {
+                        controls::OpeningArt { item: p.item.clone() }
+                    }
                 }
             }
             // Music has no picture: show the cover, title and artist instead

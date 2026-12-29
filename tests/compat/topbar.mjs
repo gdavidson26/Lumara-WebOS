@@ -11,7 +11,7 @@
 //
 // Exit code 0 = pass. Prints one line per check.
 import { spawn } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { freePort, openBrowser, sleep } from './devtools.mjs';
@@ -384,9 +384,19 @@ try {
       await sleep(400);
       is('it suggests a title, ready to pick again', !!(await picked()) && (await focused()) === 'pick-again', `${await picked()}, ${await focused()}`);
       await shot('random');
+      await evaluate(readFileSync(join(here, 'pick.js'), 'utf8'));
+      const change = evaluate('window.watchPick(1600)');
+      await sleep(100);
       await ok();
-      await sleep(900);
+      const seen = await change;
       is('picking again keeps the dialog', !!(await picked()) && (await focused()) === 'pick-again', `${await picked()}, ${await focused()}`);
+      is('it brings another title', seen.titles.length === 2, seen.titles.join(', '));
+      is('nothing disappears or moves around it', seen.empty === 0 && seen.heights.length === 1 && seen.buttons.length === 1 && !/gone/.test(seen.buttons[0]), `heights ${seen.heights.join(' ')}, buttons ${seen.buttons.join(' | ')}`);
+      is('the new poster slides in once it is there', seen.unready === 0 && seen.middle >= 4 && seen.gap <= 2, `${seen.middle} frames on the way, gap ${seen.gap.toFixed(1)} px, ${seen.unready} not ready`);
+      // Pressing on doesn't queue up more of them.
+      for (let i = 0; i < 4; i++) { await ok(); await sleep(60); }
+      await sleep(1200);
+      is('quick presses leave one title', (await evaluate(`document.querySelectorAll('.lm-pick-poster:not([data-state="next"]), .lm-pick-text').length`)) === 2 && !!(await picked()), await picked());
       await back();
       await sleep(400);
       is('Back closes it and returns to the button', !(await picked()) && (await focused()) === 'nav-random', await focused());

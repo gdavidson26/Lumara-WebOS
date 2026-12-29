@@ -21,6 +21,7 @@ Needs LG's command-line tool (`npm install -g @webos-tools/cli`) and the TV buil
 
 ```bash
 cargo xtask package webos          # release package, checksums and the Homebrew files, in dist/webos/
+cargo xtask package webos --store  # the same app for LG's Content Store: it never looks for updates
 cargo xtask package webos --dev    # test build with its own app ID, in dist/webos/
 cargo xtask package webos-probe    # test page: what this TV allows and what its remote sends
 ```

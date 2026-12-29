@@ -1002,6 +1002,28 @@ body {
 /* Details. */
 .lm-details { position: relative; min-height: 26rem; margin: calc(-1 * var(--lm-s6)) calc(-1 * var(--lm-safe-x)) var(--lm-s6); padding: var(--lm-s7) var(--lm-safe-x) var(--lm-s5); display: flex; align-items: flex-end; }
 .lm-details-banner { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
+/* Step in: the poster that was chosen comes towards you and melts into its
+   page (moved by lumara-platform/src/scene.rs, outside the page that goes).
+   The page's picture comes up under it and the words follow. */
+.lm-step-poster {
+  position: fixed; z-index: 40; overflow: hidden; pointer-events: none;
+  will-change: transform, opacity;
+}
+.lm-step-poster img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.lm-details[data-step="poster"] .lm-details-banner { animation: lm-step-picture 340ms var(--lm-ease-move) both; }
+/* With the words, the one row that shows under the picture. */
+.lm-details[data-step] .lm-details-body, .lm-details[data-step] + * { animation: lm-fade-in 220ms linear 90ms both; }
+/* The poster melts into a page that's already whole. Fading the page's parts as
+   well made a 2020 TV show the words 0.7 s later and stand still twice as long. */
+[data-motion="lite"] .lm-details[data-step="poster"] .lm-details-banner,
+[data-motion="lite"] .lm-details[data-step="poster"] .lm-details-body,
+[data-motion="lite"] .lm-details[data-step="poster"] + * { animation: none; }
+.lm-step-wait { animation: lm-fade-in 200ms linear 1800ms both; }
+[data-motion="off"] .lm-details[data-step] .lm-details-body, [data-motion="off"] .lm-details[data-step] + *, [data-motion="off"] .lm-step-wait { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  [data-motion] .lm-details[data-step] .lm-details-banner, .lm-details[data-step] .lm-details-body, .lm-details[data-step] + *, .lm-step-wait { animation: none; }
+}
+@keyframes lm-step-picture { from { opacity: 0; transform: scale(1.06); } }
 /* Wide enough for a full row of actions (Resume, From the beginning, Mark
    watched, Hide); text blocks inside keep their own narrower measure. */
 .lm-details-body { position: relative; max-width: 48rem; }
@@ -1161,6 +1183,52 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) bright
   transform: translateX(-50%);
 }
 [data-motion="off"] .lm-opening-art { transition: none; }
+/* Lights down: the page Play was pressed on stays, dims like a cinema, and its
+   name moves to the middle. `--lm-from` (scene.rs) is where the page had each,
+   so nothing jumps. The movement is on top of all screens
+   (`lumara_platform::scene`); the player under it starts where it ends. */
+.lm-scene-over {
+  position: fixed; z-index: 90; top: 0; right: 0; bottom: 0; left: 0;
+  overflow: hidden; pointer-events: none; background: #000; color: #fff;
+  will-change: opacity;
+}
+.lm-lights { transition: none; overflow: hidden; }
+.lm-lights .lm-opening-back, .lm-scene-over .lm-opening-back { position: absolute; max-width: none; }
+.lm-scene-over .lm-opening-back { animation: lm-lights-picture 450ms var(--lm-ease-move) both; will-change: transform, opacity; }
+/* It grows from a phone's half screen: the lower edge stays as soft as the
+   page had it. */
+.lm-scene-over .lm-opening-back[data-grows="true"] {
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 58%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 58%, transparent 100%);
+}
+.lm-lights-name { position: absolute; margin: 0; object-fit: contain; }
+.lm-scene-over .lm-lights-name { animation: lm-lights-name 450ms var(--lm-ease-move) both; will-change: transform; }
+/* The page's own shades, on their way out: without them its dark side would
+   light up first. The lower part stands for the page under the banner. */
+.lm-lights-shade {
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0;
+  opacity: 0; animation: lm-lights-shade 450ms linear; will-change: opacity;
+  background:
+    linear-gradient(0deg, var(--lm-bg) 0%, var(--lm-bg) var(--lm-foot), transparent var(--lm-foot-end)),
+    linear-gradient(90deg, rgba(7,8,11,0.84) 0%, rgba(7,8,11,0.74) 30%, rgba(7,8,11,0.58) 43%, rgba(7,8,11,0) 72%);
+}
+/* The player itself is always dark, hence the Light page's color as such. */
+[data-theme="light"] .lm-lights-shade {
+  background:
+    linear-gradient(0deg, rgb(238,236,231) 0%, rgb(238,236,231) var(--lm-foot), rgba(238,236,231,0) var(--lm-foot-end)),
+    linear-gradient(90deg, rgba(238,236,231,0.9) 0%, rgba(238,236,231,0.8) 30%, rgba(238,236,231,0.64) 43%, rgba(238,236,231,0) 72%);
+}
+[data-form="touch"] .lm-lights-shade {
+  background: linear-gradient(0deg, var(--lm-bg) 0%, var(--lm-bg) var(--lm-foot), transparent var(--lm-foot-end)), rgba(7,8,11,0.62);
+}
+[data-form="touch"][data-theme="light"] .lm-lights-shade {
+  background: linear-gradient(0deg, rgb(238,236,231) 0%, rgb(238,236,231) var(--lm-foot), rgba(238,236,231,0) var(--lm-foot-end)), rgba(238,236,231,0.8);
+}
+/* The name settles first; most films need a few seconds more. */
+.lm-player-opening[data-lit="true"] ~ .lm-player-status .lm-spinner { animation: lm-spin 0.9s linear infinite, lm-fade-in 200ms linear 450ms both; }
+@keyframes lm-lights-picture { from { opacity: 1; transform: var(--lm-from); } }
+@keyframes lm-lights-name { from { transform: var(--lm-from); } }
+@keyframes lm-lights-shade { from { opacity: 1; } to { opacity: 0; } }
 /* No line of dialogue over the dark screen either. */
 .lm-player-opening[data-on="true"] ~ .lm-subs,
 .lm-player-opening[data-on="true"] ~ .lm-ass-area,
@@ -2856,9 +2924,35 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) bright
 
 /* Pick something: the dialog's pick, and the Home tile. */
 .lm-pick { display: flex; align-items: flex-start; margin: 0 var(--lm-s2) var(--lm-s3); }
-.lm-pick-art { flex: 0 0 8rem; margin-right: var(--lm-s4); border-radius: var(--lm-r-m); overflow: hidden; }
-.lm-pick-body { flex: 1 1 auto; min-width: 0; }
-.lm-pick-title { margin: 0 0 var(--lm-s1); font-size: var(--lm-t-title, 1.25rem); overflow-wrap: anywhere; }
+.lm-pick-art { position: relative; flex: 0 0 8rem; margin-right: var(--lm-s4); border-radius: var(--lm-r-m); overflow: hidden; }
+/* As tall as the poster, so the buttons below stay put from pick to pick. */
+.lm-pick-body { position: relative; flex: 1 1 auto; min-width: 0; min-height: 12rem; }
+/* Pick again: the new poster pushes the old one out and the words follow. The
+   next one waits in its final place, unseen: outside the frame it would count
+   as out of view and never load. */
+.lm-pick-poster[data-state="next"], .lm-pick-poster[data-state="out"], .lm-pick-text[data-state="out"] { position: absolute; top: 0; left: 0; width: 100%; opacity: 0; }
+.lm-pick-poster[data-state="next"] img, .lm-pick-poster[data-state="in"] img { transition: none; }
+/* Unpacked while it waits, like the screen saver's next picture. */
+.lm-pick-poster[data-state="next"] { opacity: 0.01; }
+.lm-pick-poster[data-state="out"] { animation: lm-pick-out 280ms var(--lm-ease-move) both; }
+.lm-pick-poster[data-state="in"] { animation: lm-pick-in 280ms var(--lm-ease-move) both; }
+.lm-pick-text[data-state="out"] { animation: lm-pick-words-out 110ms linear both; }
+.lm-pick-text[data-state="in"] { animation: lm-pick-words-in 190ms 90ms var(--lm-ease-move) both; }
+@keyframes lm-pick-out { from { opacity: 1; transform: none; } to { opacity: 1; transform: translateX(-100%); } }
+@keyframes lm-pick-in { from { transform: translateX(100%); } to { transform: none; } }
+@keyframes lm-pick-words-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(-0.75rem); } }
+@keyframes lm-pick-words-in { from { opacity: 0; transform: translateX(1rem); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .lm-pick-poster, .lm-pick-text { animation: none !important; } }
+/* A server that takes its time: the old pick dims. */
+.lm-pick-body { transition: opacity 200ms linear; }
+.lm-pick[aria-busy="true"] .lm-pick-body { opacity: 0.55; transition-delay: 700ms; }
+/* "Play" and "Resume" are equally wide, so the button under the finger or the
+   selection doesn't move. */
+.lm-pick-actions .lm-button-primary { min-width: 8rem; text-align: center; }
+.lm-pick-title {
+  margin: 0 0 var(--lm-s1); font-size: var(--lm-t-title, 1.25rem); overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
 .lm-pick-facts { margin: 0 0 var(--lm-s2); color: var(--lm-text-2); font-size: var(--lm-t-small); }
 .lm-pick-overview {
   margin: 0; color: var(--lm-text-2); font-size: var(--lm-t-small); line-height: 1.45;
@@ -2916,13 +3010,24 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) bright
 .lm-saver { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 90; background: #000; animation: lm-fade-in 900ms linear; }
 .lm-saver:focus { box-shadow: none; }
 .lm-saver-catch { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 91; cursor: none; }
-.lm-saver-picture { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 1600ms linear; }
-.lm-saver-picture[data-shown="true"] { opacity: 0.72; }
+/* Like the Home banner: the new picture fades in on top of the old one, which
+   stays solid until it's covered. The shade keeps them from being too bright;
+   see-through pictures would add up to a flash during the change.
+   The next one waits in front, at 1%: browsers don't unpack a picture that's
+   fully invisible or covered, and doing it at the change made a 2020 TV stand
+   still for a second. */
+.lm-saver-picture { position: absolute; top: 0; left: 0; z-index: 2; width: 100%; height: 100%; object-fit: cover; opacity: 0.01; will-change: opacity; }
+.lm-saver-picture[data-state="out"] { opacity: 1; z-index: 1; }
+.lm-saver-picture[data-state="active"] { opacity: 1; z-index: 2; transition: opacity 1600ms linear; }
+.lm-saver-shade { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 3; background: rgba(0, 0, 0, 0.28); }
 .lm-saver-title {
-  position: absolute; bottom: var(--lm-safe-y); display: flex; flex-direction: column;
+  position: absolute; bottom: var(--lm-safe-y); z-index: 4; display: flex; flex-direction: column;
   font-size: var(--lm-t-title); font-weight: 650; text-shadow: 0 0.1rem 0.75rem rgba(0, 0, 0, 0.8);
-  animation: lm-fade-in 1600ms linear;
+  opacity: 0; will-change: opacity;
 }
+/* The old name leaves first, then the new one comes in on the other side. */
+.lm-saver-title[data-state="out"] { transition: opacity 600ms linear; }
+.lm-saver-title[data-state="active"] { opacity: 1; transition: opacity 1000ms linear 500ms; }
 .lm-saver-title[data-side="left"] { left: var(--lm-safe-x); align-items: flex-start; }
 .lm-saver-title[data-side="right"] { right: var(--lm-safe-x); align-items: flex-end; }
 .lm-saver-title img { max-width: 18rem; max-height: 6rem; }

@@ -87,6 +87,7 @@ fn DetailsScreen(id: String) -> Element {
         };
         async move { conn.server()?.next_in_show(&show?).await.ok().flatten() }
     });
+    let entrance = crate::scene::use_entrance(move || loader.read().is_some());
     use_initial_focus("details-primary");
     let health = crate::fault::use_health();
     let mut saving = use_signal(|| false);
@@ -109,7 +110,11 @@ fn DetailsScreen(id: String) -> Element {
     });
 
     let Some(loaded) = loader.read().clone() else {
-        return rsx! { crate::fault::screens::Loading { } };
+        // Behind the poster on its way in, a line that is only there for a
+        // moment would just flash.
+        return rsx! {
+            div { class: if entrance.is_some() { "lm-step-wait" }, crate::fault::screens::Loading { } }
+        };
     };
     let item = match loaded {
         Some(Ok(item)) => item,
@@ -243,8 +248,8 @@ fn DetailsScreen(id: String) -> Element {
     let removed_resume = plugin && companion.is_removed_from_resume(&item.id);
 
     rsx! {
-        section { class: "lm-details",
-            div { class: "lm-details-banner",
+        section { class: "lm-details", "data-step": entrance.map(crate::scene::Entrance::attr),
+            div { class: "lm-details-banner", "data-scene": "{item.id}",
                 Artwork { src: back, blurhash: back_hash, aspect: 16.0 / 9.0, alt: String::new(), class: "lm-spotlight-art".to_string() }
                 div { class: "lm-spotlight-shade" }
             }

@@ -169,6 +169,7 @@ pub fn App() -> Element {
     // routing breaks, and there's no browser URL bar or back button anyway.
     // Back is driven by the remote (see `Shell`).
     use_hook(|| provide_history_context(Rc::new(MemoryHistory::with_initial_path("/"))));
+    crate::scene::use_scenes();
     let state = use_context_provider(AppState::init);
     // Automatic theme, reduced motion and contrast follow the system live.
     // Only those preference fields are refreshed: the layout form and
@@ -680,6 +681,7 @@ fn Shell() -> Element {
                 }
                 if k == RemoteKey::Back {
                     evt.prevent_default();
+                    lumara_platform::scene::clear();
                     if nav.can_go_back() {
                         focus.go_back();
                     } else if !entry && !matches!(current_route(), Route::Home {}) {

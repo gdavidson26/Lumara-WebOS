@@ -1068,6 +1068,32 @@ pub fn OpeningArt(item: MediaItem) -> Element {
     }
 }
 
+/// The page's own picture and name with the lights down, while the film opens:
+/// the screen never goes black in between. Decoration, like
+/// [`OpeningArt`], which stands in when the page wasn't on screen.
+#[component]
+pub fn LightsDown(lit: crate::scene::Lit) -> Element {
+    use crate::scene::Name;
+    // The movement itself is on top of this (`lumara_platform::scene::lights`),
+    // where it could start before the player was built. Here it's over already.
+    use_effect(lumara_platform::scene::lights_ready);
+    rsx! {
+        div { class: "lm-opening-art lm-lights", "data-seen": "true",
+            // `sync`: it's in memory already, and may not miss the first frame.
+            img { class: "lm-opening-back", style: "{lit.place}", src: "{lit.picture}", alt: "", decoding: "sync", draggable: "false" }
+            match lit.name {
+                Some((Name::Logo(src), place)) => rsx! {
+                    img { class: "lm-lights-name", style: "{place}", src: "{src}", alt: "", decoding: "sync", draggable: "false" }
+                },
+                Some((Name::Text(text), place)) => rsx! {
+                    div { class: "lm-lights-name lm-spotlight-title", style: "{place}", "{text}" }
+                },
+                None => rsx! {},
+            }
+        }
+    }
+}
+
 /// Centre status: spinner while buffering, or a short message.
 #[component]
 pub fn Status(text: String, busy: bool) -> Element {

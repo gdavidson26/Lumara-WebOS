@@ -21,17 +21,30 @@
 /// version (`platforms/<os>/VERSION`). `None` in a browser and in a bundle
 /// that isn't packaged yet.
 pub fn version() -> Option<String> {
+    stamped("lumara-version")
+}
+
+/// Whether this is the package made for the TV maker's own store, from
+/// `<meta name="lumara-store">` (`cargo xtask package webos --store`). Store
+/// rules leave updates to the store, so such a copy never looks for one.
+pub fn from_store() -> bool {
+    stamped("lumara-store").is_some()
+}
+
+/// What packaging wrote into one of the page's tags, `None` if left empty.
+fn stamped(name: &str) -> Option<String> {
     #[cfg(target_arch = "wasm32")]
     {
         web_sys::window()?
             .document()?
-            .query_selector("meta[name=\"lumara-version\"]")
+            .query_selector(&format!("meta[name=\"{name}\"]"))
             .ok()??
             .get_attribute("content")
             .filter(|v| !v.is_empty())
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
+        let _ = name;
         None
     }
 }

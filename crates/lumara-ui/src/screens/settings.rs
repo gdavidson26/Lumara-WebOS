@@ -63,14 +63,13 @@ fn section_of(id: &str) -> Option<Section> {
 /// goes. Without it the closest one by height would do, which in a short
 /// section is "Reset to default".
 fn first_control(section: Section, defs: &[&'static SettingDef]) -> Option<String> {
-    if section == Section::About {
-        return Some("about-whats-new".into());
-    }
     settings::grouped(section, defs)
         .into_iter()
         .flat_map(|(_, defs)| defs)
         .find(|d| !matches!(d.kind, SettingKind::OrderedList(_)))
         .map(|d| format!("setting-{}", d.id))
+        // A copy that a store updates has no settings here, only buttons.
+        .or_else(|| (section == Section::About).then(|| "about-whats-new".into()))
 }
 
 /// The icon beside a section's name in the menu.

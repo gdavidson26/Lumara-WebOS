@@ -768,6 +768,7 @@ pub fn MediaCard(
     // One copy for both handlers below.
     let item = std::rc::Rc::new(item);
     let menu_item = item.clone();
+    let card = id.clone();
     rsx! {
         Focusable {
             id: "{id}",
@@ -790,7 +791,12 @@ pub fn MediaCard(
             onactivate: move |_| {
                 match play_from {
                     Some(start) => { nav.push(Route::Player { id: target.clone(), start }); }
-                    None => { nav.push(Route::Details { id: target.clone() }); }
+                    None => {
+                        let id = target.clone();
+                        crate::scene::open_from_card(&card, move || {
+                            nav.push(Route::Details { id });
+                        });
+                    }
                 }
             },
             div { class: "lm-card-frame",
