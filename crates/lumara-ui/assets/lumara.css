@@ -1,0 +1,2929 @@
+/* =============================================================================
+   Lumara Glass stylesheet
+
+   Rules (CLAUDE.md §12, §12a):
+   - Components use tokens (custom properties) only. Runtime tokens such as the
+     accent colour and glass alpha are injected from Rust (theme.rs); fixed
+     tokens live in :root below.
+   - Must work on Chromium 68 (webOS 5 / Tizen 5.5, 2020 TVs). Avoid:
+       flexbox `gap` (Chrome 84) -> use margins
+       `aspect-ratio` (88)       -> use padding-top boxes
+       `clamp()`, `min()`, `max()` (79) and `:focus-visible` (86), `:is()` (88)
+       `inset` (87)              -> use top/right/bottom/left
+     `backdrop-filter` is only used under [data-tier="a"].
+   - Glass is for layers that float over content (nav, panels, overlays),
+     not for every surface. Artwork is the hero; chrome stays quiet.
+   ========================================================================== */
+
+:root {
+  /* Spacing scale (rem; 1rem = 24px on a 1080p TV, scaled with the screen). */
+  --lm-s1: 0.25rem;
+  --lm-s2: 0.5rem;
+  --lm-s3: 0.75rem;
+  --lm-s4: 1rem;
+  --lm-s5: 1.5rem;
+  --lm-s6: 2rem;
+  --lm-s7: 3rem;
+
+  /* Radii. One family of corner radii, used consistently. */
+  --lm-r-s: 0.375rem;
+  --lm-r-m: 0.625rem;
+  --lm-r-l: 1rem;
+  --lm-r-pill: 999px;
+
+  /* Type scale (rem). TV body text never goes below 0.75rem (18px at 1080p). */
+  --lm-t-display: 2.25rem;
+  --lm-t-title: 1.5rem;
+  --lm-t-head: 1.0625rem;
+  --lm-t-body: 0.875rem;
+  --lm-t-small: 0.75rem;
+
+  /* Motion. Short and calm; one easing curve for focus, one for layout. */
+  --lm-ease-focus: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --lm-ease-move: cubic-bezier(0.3, 0, 0.1, 1);
+  --lm-d-fast: 140ms;
+  --lm-d-med: 240ms;
+
+  /* Glass. Blur is only applied in tier A. */
+  --lm-blur: 28px;
+  --lm-focus-scale: 1.06;
+
+  /* Overscan-safe margins for TVs (5% horizontal, 5% vertical per Android TV guidance). */
+  --lm-safe-x: 5vw;
+  --lm-safe-y: 5vh;
+}
+
+/* From the sofa (1rem = 24px on a 1080p TV): body text is 26px and small text
+   23px, close to what Apple (29 and 25) and Google (28 and 24) use on their TVs,
+   and headings step up clearly from there. Tags on artwork are 18px at least. */
+[data-form="tv"] {
+  --lm-t-display: 2.75rem;
+  --lm-t-title: 1.85rem;
+  --lm-t-head: 1.3rem;
+  --lm-t-body: 1.08rem;
+  --lm-t-small: 0.96rem;
+}
+
+/* ---------------------------------------------------------------- Themes */
+[data-theme="dark"] {
+  /* Destructive actions (Delete) and error text. */
+  --lm-danger: #ee6b62;
+  --lm-danger-fill: #c9473f;
+  --lm-error: #f2a07b;
+  --lm-bg: #0b0c10;
+  --lm-bg-rgb: 11, 12, 16;
+  --lm-surface-rgb: 26, 28, 34;
+  --lm-text: #f4f2ee;
+  --lm-text-2: rgba(244, 242, 238, 0.74);
+  /* Help text, dates and other small print: 5:1 or better on every surface
+     here, and in the other themes (WCAG AA asks for 4.5:1). */
+  --lm-text-3: rgba(244, 242, 238, 0.56);
+  --lm-line: rgba(255, 255, 255, 0.09);
+  --lm-skeleton: rgba(255, 255, 255, 0.06);
+  --lm-edge-light: rgba(255, 255, 255, 0.14);
+}
+[data-theme="oled"] {
+  /* Destructive actions (Delete) and error text. */
+  --lm-danger: #ee6b62;
+  --lm-danger-fill: #c9473f;
+  --lm-error: #f2a07b;
+  --lm-bg: #000000;
+  --lm-bg-rgb: 0, 0, 0;
+  --lm-surface-rgb: 16, 16, 18;
+  --lm-text: #f4f2ee;
+  --lm-text-2: rgba(244, 242, 238, 0.72);
+  --lm-text-3: rgba(244, 242, 238, 0.56);
+  --lm-line: rgba(255, 255, 255, 0.08);
+  --lm-skeleton: rgba(255, 255, 255, 0.05);
+  --lm-edge-light: rgba(255, 255, 255, 0.12);
+}
+[data-theme="light"] {
+  --lm-danger: #b3261e;
+  --lm-danger-fill: #b3261e;
+  --lm-error: #a4401a;
+  --lm-bg: #eeece7;
+  --lm-bg-rgb: 238, 236, 231;
+  --lm-surface-rgb: 255, 255, 255;
+  --lm-text: #16171b;
+  --lm-text-2: rgba(22, 23, 27, 0.78);
+  --lm-text-3: rgba(22, 23, 27, 0.66);
+  --lm-line: rgba(0, 0, 0, 0.08);
+  --lm-skeleton: rgba(0, 0, 0, 0.06);
+  --lm-edge-light: rgba(255, 255, 255, 0.7);
+}
+[data-contrast="high"] {
+  --lm-text-2: var(--lm-text);
+  --lm-text-3: var(--lm-text);
+  --lm-line: rgba(255, 255, 255, 0.35);
+  --lm-glass-alpha: 0.94;
+}
+
+/* ---------------------------------------------------------------- Base */
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: #0b0c10;
+}
+/* On the page itself, not on .lm-app: a box that hides its overflow keeps
+   `position: sticky` from working inside it (the side menus in Settings). */
+html { overflow-x: hidden; }
+body {
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+* { box-sizing: border-box; }
+
+.lm-app {
+  position: relative;
+  min-height: 100vh;
+  background: var(--lm-bg);
+  color: var(--lm-text);
+  /* The TVs' own interface fonts come first: they have real semibold and bold
+     letters. `system-ui` on an LG TV is a font with one weight, so every
+     heading got a smeared, artificial bold (measured on a 65UN6950). */
+  font-family: "LG Smart UI", "SamsungOne", system-ui, "Roboto", "Helvetica Neue", Arial, sans-serif;
+  font-size: var(--lm-t-body);
+  line-height: 1.4;
+  outline: none;
+}
+.lm-app button { font: inherit; color: inherit; }
+
+/* Backdrop: artwork (or the brand gradient) behind everything. In tier B it
+   is blurred once here, which is cheap because the layer never changes. */
+.lm-backdrop {
+  position: fixed;
+  top: 0; right: 0; bottom: 0; left: 0;
+  z-index: 0;
+  background:
+    radial-gradient(60vw 50vh at 78% 12%, rgba(var(--lm-accent-rgb), 0.16), transparent 70%),
+    radial-gradient(50vw 60vh at 8% 92%, rgba(var(--lm-accent-rgb), 0.07), transparent 70%),
+    var(--lm-bg);
+  pointer-events: none;
+}
+[data-backdrops="off"] .lm-backdrop { background: var(--lm-bg); }
+
+.lm-layer {
+  position: relative;
+  z-index: 1;
+  padding: var(--lm-safe-y) var(--lm-safe-x);
+  min-height: 100vh;
+}
+
+/* ---------------------------------------------------------------- Glass */
+.lm-glass {
+  position: relative;
+  background: rgba(var(--lm-surface-rgb), var(--lm-glass-alpha));
+  border: 1px solid var(--lm-line);
+  border-radius: var(--lm-r-l);
+  box-shadow: 0 0.75rem 2.5rem rgba(0, 0, 0, 0.28);
+}
+/* Specular top edge: a thin highlight where light would catch real glass. */
+.lm-glass::before {
+  content: "";
+  position: absolute;
+  top: 0; left: 8%; right: 8%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--lm-edge-light), transparent);
+  pointer-events: none;
+}
+[data-tier="a"] .lm-glass {
+  -webkit-backdrop-filter: blur(var(--lm-blur)) saturate(1.5);
+  backdrop-filter: blur(var(--lm-blur)) saturate(1.5);
+}
+/* An element with a backdrop-filter holds every `position: fixed` child inside
+   its own edges, so a dialog opened from these panels covered the panel instead
+   of the screen. Their blur is a layer of its own, behind them. */
+[data-tier="a"] .lm-accounts.lm-glass, [data-tier="a"] .lm-settings-panel.lm-glass { position: relative; -webkit-backdrop-filter: none; backdrop-filter: none; }
+[data-tier="a"] .lm-accounts.lm-glass::after, [data-tier="a"] .lm-settings-panel.lm-glass::after {
+  content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+  -webkit-backdrop-filter: blur(var(--lm-blur)) saturate(1.5);
+  backdrop-filter: blur(var(--lm-blur)) saturate(1.5);
+}
+[data-tier="c"] .lm-glass { box-shadow: none; }
+[data-tier="c"] .lm-glass::before { display: none; }
+
+/* ---------------------------------------------------------------- Focus
+   The "lumen": a warm glow in the accent colour that follows focus. Focus is
+   real DOM focus (tabindex + element.focus()), styled with plain :focus, which
+   Chromium 68 supports (unlike :focus-visible). Using the DOM's own focus
+   means moving focus never re-renders components, and screen readers follow it. */
+.lm-focusable {
+  outline: none;
+  transition:
+    transform var(--lm-d-fast) var(--lm-ease-focus),
+    box-shadow var(--lm-d-fast) var(--lm-ease-focus),
+    background-color var(--lm-d-fast) var(--lm-ease-focus);
+}
+/* The ring is drawn by box-shadow, which follows the border-radius of the
+   element that has it. Things whose visible shape is a child (a poster
+   inside a card with a title below it, a round photo) move the ring onto
+   that child, so the glow hugs the rounded artwork instead of boxing in
+   the text too. */
+.lm-app {
+  --lm-focus-ring:
+    0 0 0 2px rgba(var(--lm-accent-rgb), 0.95),
+    0 0 1.75rem 0.25rem rgba(var(--lm-accent-rgb), 0.32);
+}
+/* How far that glow reaches: its blur and its spread together. */
+/* 2rem of glow, and what a selected card grows by at its top. */
+.lm-app { --lm-glow-room: 2.6rem; }
+/* Panels that scroll have less room at their sides, so the glow is smaller. */
+.lm-dialog, .lm-player-menu {
+  --lm-focus-ring:
+    0 0 0 2px rgba(var(--lm-accent-rgb), 0.95),
+    0 0 0.75rem rgba(var(--lm-accent-rgb), 0.32);
+}
+.lm-app[data-focus-style="outline"], .lm-app[data-focus-style="outline"] .lm-dialog, .lm-app[data-focus-style="outline"] .lm-player-menu { --lm-focus-ring: 0 0 0 4px var(--lm-accent); }
+.lm-focusable:focus { box-shadow: var(--lm-focus-ring); }
+.lm-card:focus { box-shadow: none; }
+.lm-card:focus .lm-card-frame { box-shadow: var(--lm-focus-ring); }
+[data-motion="off"] *, [data-motion="off"] *::before, [data-motion="off"] *::after { transition: none !important; animation: none !important; }
+/* Motion tiers (see lumara-ui motion.rs). Lite: quick fades only, no zoom. */
+[data-motion="lite"] { --lm-focus-scale: 1; --lm-d-fast: 80ms; --lm-d-med: 120ms; }
+/* The selected poster still rises a little: it's how the eye finds it again
+   from across the room. Not on 2020 and 2021 TVs, whose browsers don't know
+   `inset`: cutting the poster's round corners again at every size cost a 2020
+   LG 10 of its 30 to 40 frames a second. The glow marks it there. */
+[data-motion="lite"][data-form="tv"] { --lm-d-fast: 120ms; }
+/* The highlight is there at once instead of fading in: a changing shadow is
+   drawn again for every frame. */
+[data-motion="lite"] .lm-focusable, [data-motion="lite"] .lm-card-frame, [data-motion="lite"] .lm-entry-face { transition-property: transform; }
+@supports (inset: 0) { [data-motion="lite"][data-form="tv"] { --lm-focus-scale: 1.05; } }
+/* Cinematic: a little spring when focus lands, and hero artwork drifts
+   slowly. Transform only, so it stays on the compositor. */
+[data-motion^="cinematic"] { --lm-ease-focus: cubic-bezier(0.34, 1.36, 0.64, 1); --lm-focus-scale: 1.07; }
+
+/* ---------------------------------------------------------------- Top bar */
+.lm-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--lm-s6);
+}
+.lm-brand {
+  font-size: var(--lm-t-head);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+/* The L mark scales with the name's font size. Its own art is green and
+   amber, so it doesn't follow the accent colour. The negative margin pulls
+   it up a little: the L's weight sits low, so it looks centred on the
+   lowercase letters rather than the box. */
+.lm-brand {
+  display: flex;
+  align-items: center;
+}
+.lm-brand-mark {
+  display: block;
+  height: 1.3em;
+  width: auto;
+  margin: -0.1em var(--lm-s2) 0 0;
+}
+.lm-nav {
+  display: flex;
+  padding: var(--lm-s1);
+  border-radius: var(--lm-r-pill);
+}
+.lm-nav-item {
+  margin: 0 var(--lm-s1);
+  padding: var(--lm-s2) var(--lm-s5);
+  border: 0;
+  border-radius: var(--lm-r-pill);
+  background: transparent;
+  color: var(--lm-text-2);
+  font-size: var(--lm-t-body);
+  cursor: pointer;
+}
+.lm-nav-item[data-current="true"] { color: var(--lm-text); background: rgba(var(--lm-accent-rgb), 0.14); }
+.lm-nav-item:focus { color: var(--lm-text); }
+/* A place in the bar: an icon, and its name while it's selected. The icon
+   lifts a little, the name slides out from behind it, and the other places
+   glide aside (lumara_platform::glide). Widths change at once and only
+   transforms and opacity are animated. The highlight is a layer of its own
+   for the same reason: fading a glow in costs a 2020 TV a third of its frames. */
+/* Above the page: the highlight's glow reaches past the bar. */
+.lm-topbar { position: relative; z-index: 1; contain: layout style; --lm-d-bar: 220ms; }
+/* The places sit in the middle of the screen, whatever stands at the sides. */
+[data-form="tv"] .lm-brand, [data-form="tv"] .lm-topbar-end,
+[data-form="desktop"] .lm-brand, [data-form="desktop"] .lm-topbar-end { flex: 1 1 0; }
+[data-form="tv"] .lm-topbar-end, [data-form="desktop"] .lm-topbar-end { justify-content: flex-end; }
+.lm-nav-place { position: relative; z-index: 0; display: flex; align-items: center; padding: var(--lm-s2) var(--lm-s3); white-space: nowrap; transition: none; }
+/* The gaps between places belong to them, or a pointer crossing one would close
+   the bar and open it again. */
+.lm-nav-place::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(-1 * var(--lm-s1)); right: calc(-1 * var(--lm-s1)); }
+.lm-nav-place::after {
+  content: ""; position: absolute; z-index: -1; top: 0; right: 0; bottom: 0; left: 0;
+  border-radius: var(--lm-r-pill);
+  background: rgba(var(--lm-accent-rgb), 0.18);
+  box-shadow: var(--lm-focus-ring);
+  opacity: 0; transform: scaleX(0.45); transform-origin: 0 50%;
+  transition: transform var(--lm-d-bar) var(--lm-ease-focus), opacity var(--lm-d-fast) var(--lm-ease-focus);
+}
+.lm-nav-place:focus { box-shadow: none; }
+.lm-nav-place:focus::after { opacity: 1; transform: none; }
+.lm-nav-place .lm-icon { flex: none; width: 1.35rem; height: 1.35rem; transition: transform var(--lm-d-bar) var(--lm-ease-focus); }
+.lm-nav-name { display: block; max-width: 0; overflow: hidden; opacity: 0; transition: opacity var(--lm-d-bar) var(--lm-ease-move); }
+.lm-nav-name > span { display: block; padding: 0 var(--lm-s1) 0 var(--lm-s2); transform: translateX(-0.5rem); transition: transform var(--lm-d-bar) var(--lm-ease-focus); }
+.lm-nav-open { background: rgba(var(--lm-accent-rgb), 0.18); color: var(--lm-text); }
+.lm-nav-place:focus .lm-icon, .lm-nav-open .lm-icon { transform: scale(1.12); }
+.lm-nav-place:focus .lm-nav-name, .lm-nav-open .lm-nav-name, [data-names="always"] .lm-nav-name { max-width: 9rem; opacity: 1; }
+.lm-nav-place:focus .lm-nav-name > span, .lm-nav-open .lm-nav-name > span, [data-names="always"] .lm-nav-name > span { transform: none; }
+/* Every place answers in its own way, once, when it's selected. All end where
+   the style above leaves the icon. */
+.lm-go-home:focus .lm-icon, .lm-go-requests:focus .lm-icon { animation: lm-icon-hop 420ms var(--lm-ease-focus); }
+.lm-go-search:focus .lm-icon { animation: lm-icon-look 520ms var(--lm-ease-move); }
+.lm-go-library:focus .lm-icon { animation: lm-icon-tip 480ms var(--lm-ease-focus); }
+.lm-go-random:focus .lm-icon { animation: lm-icon-toss 480ms var(--lm-ease-focus); }
+.lm-go-discover:focus .lm-icon { animation: lm-icon-needle 620ms var(--lm-ease-focus); }
+.lm-go-settings:focus .lm-icon { animation: lm-icon-turn 620ms var(--lm-ease-focus); }
+.lm-go-admin:focus .lm-icon { animation: lm-icon-grow 420ms var(--lm-ease-focus); }
+/* A round button that's on, such as a favorite's heart, when it's selected or
+   has just been switched on. */
+.lm-button-pressed:focus .lm-icon { animation: lm-icon-grow 420ms var(--lm-ease-focus); }
+.lm-bell:focus .lm-icon { transform-origin: 50% 12%; animation: lm-icon-ring 640ms var(--lm-ease-move); }
+@keyframes lm-icon-hop { 0% { transform: none; } 45% { transform: translateY(-16%) scale(1.12); } 100% { transform: scale(1.12); } }
+@keyframes lm-icon-look { 0% { transform: none; } 35% { transform: translate(-12%, 6%) scale(1.12); } 70% { transform: translate(9%, -7%) scale(1.12); } 100% { transform: scale(1.12); } }
+@keyframes lm-icon-tip { 0% { transform: none; } 45% { transform: rotate(-11deg) scale(1.12); } 100% { transform: scale(1.12); } }
+@keyframes lm-icon-toss { 0% { transform: translateX(-18%); } 60% { transform: translateX(5%) scale(1.12); } 100% { transform: scale(1.12); } }
+@keyframes lm-icon-needle { 0% { transform: rotate(-75deg); } 65% { transform: rotate(9deg) scale(1.12); } 100% { transform: scale(1.12); } }
+@keyframes lm-icon-turn { 0% { transform: rotate(-90deg); } 100% { transform: rotate(0deg) scale(1.12); } }
+@keyframes lm-icon-grow { 0% { transform: scale(0.88); } 60% { transform: scale(1.17); } 100% { transform: scale(1.12); } }
+@keyframes lm-icon-ring { 0%, 100% { transform: none; } 20% { transform: rotate(13deg); } 45% { transform: rotate(-10deg); } 70% { transform: rotate(5deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .lm-nav-item:focus .lm-icon { animation: none; }
+  .lm-nav-place::after, .lm-nav-place .lm-icon, .lm-nav-name, .lm-nav-name > span { transition: none; }
+}
+.lm-clock { color: var(--lm-text-2); font-size: var(--lm-t-head); font-variant-numeric: tabular-nums; min-width: 4rem; text-align: right; }
+
+/* ---------------------------------------------------------------- Buttons */
+.lm-button {
+  display: inline-block;
+  padding: var(--lm-s3) var(--lm-s5);
+  border: 1px solid var(--lm-line);
+  border-radius: var(--lm-r-pill);
+  background: rgba(var(--lm-surface-rgb), 0.6);
+  font-size: var(--lm-t-body);
+  font-weight: 600;
+  cursor: pointer;
+}
+.lm-button-primary { background: var(--lm-accent); color: #16130d; border-color: transparent; }
+.lm-button-disabled { opacity: 0.45; cursor: default; }
+/* A low-key secondary choice: plain text, underlined on hover and focus. */
+.lm-text-link { display: inline-block; padding: var(--lm-s1) 0; color: var(--lm-text-3); font-size: var(--lm-t-small); cursor: pointer; text-decoration: none; border-bottom: 1px solid transparent; }
+.lm-text-link:hover, .lm-text-link:focus { color: var(--lm-text); border-bottom-color: var(--lm-accent); box-shadow: none; outline: none; }
+.lm-form-footnote { margin: var(--lm-s5) 0 0; text-align: center; }
+
+/* ---------------------------------------------------------------- Home */
+.lm-row { margin-bottom: var(--lm-s6); }
+.lm-row-title { margin: 0 0 var(--lm-s3); font-size: var(--lm-t-head); font-weight: 650; color: var(--lm-text); }
+.lm-row-track {
+  display: flex;
+  overflow-x: auto;
+  overflow-y: visible;
+  /* A scroller cuts off what reaches past its padding, in a straight line. So
+     the padding is as wide as the focus glow reaches (--lm-glow-room): with
+     less, the glow ended in square corners around rounded posters. The
+     margins take the space back, so nothing moves. Sideways it is the page's
+     whole margin: posters run off the edge of the screen, not into a line
+     just before it. */
+  padding: var(--lm-glow-room) 0 var(--lm-glow-room) var(--lm-row-side);
+  margin: calc(var(--lm-s3) - var(--lm-glow-room)) calc(-1 * var(--lm-row-side)) calc(var(--lm-s4) - var(--lm-glow-room));
+  scrollbar-width: none;
+}
+.lm-app { --lm-row-side: var(--lm-safe-x); }
+/* The same margin after the last card. Not `padding-right`: Chromium 68 leaves
+   that out of a flex scroller. The card's own margin is part of it. */
+.lm-row-track::after { content: ""; flex: 0 0 auto; width: calc(var(--lm-row-side) - var(--lm-s4)); min-width: 1px; }
+.lm-row-track::-webkit-scrollbar { display: none; }
+
+.lm-card {
+  flex: 0 0 auto;
+  width: 9rem;
+  margin-right: var(--lm-s4);
+  border-radius: var(--lm-r-m);
+  cursor: pointer;
+}
+/* Above its neighbors, or the next poster would cut the glow on one side. */
+.lm-card:focus { position: relative; z-index: 1; transform: scale(var(--lm-focus-scale)); }
+.lm-card-art {
+  position: relative;
+  width: 100%;
+  padding-top: 150%; /* 2:3 poster, without aspect-ratio for Chromium 68 */
+  border-radius: var(--lm-r-m);
+  background: var(--lm-skeleton);
+  overflow: hidden;
+}
+.lm-card-landscape { width: 15rem; }
+.lm-card-landscape .lm-card-art { padding-top: 56.25%; }
+.lm-card-compact { width: 6.5rem; }
+[data-density="compact"] .lm-card { margin-right: var(--lm-s3); }
+.lm-card-label { margin-top: var(--lm-s2); height: 0.6rem; width: 70%; border-radius: var(--lm-r-s); background: var(--lm-skeleton); }
+
+/* Loading shimmer for skeleton cards (Standard motion and up). */
+@keyframes lm-shimmer { 0% { opacity: 0.55; } 50% { opacity: 1; } 100% { opacity: 0.55; } }
+[data-motion="standard"] .lm-skeleton, [data-motion^="cinematic"] .lm-skeleton { animation: lm-shimmer 1.8s ease-in-out infinite; }
+
+/* ---------------------------------------------------------------- Settings */
+.lm-settings { display: flex; align-items: flex-start; }
+.lm-settings-nav {
+  flex: 0 0 15rem;
+  margin-right: var(--lm-s5);
+  padding: var(--lm-s3);
+}
+/* The menu stays while the page beside it scrolls, and scrolls by itself where
+   it's taller than the screen. */
+[data-form="desktop"] .lm-settings-nav {
+  position: -webkit-sticky; position: sticky; top: var(--lm-s5);
+  max-height: calc(100vh - 2 * var(--lm-s5)); overflow-y: auto; scrollbar-width: none;
+}
+[data-form="desktop"] .lm-settings-nav::-webkit-scrollbar { display: none; }
+.lm-settings-nav h2 { margin: var(--lm-s2) var(--lm-s3) var(--lm-s4); font-size: var(--lm-t-title); font-weight: 650; }
+.lm-section-link {
+  display: block;
+  width: 100%;
+  margin-bottom: var(--lm-s1);
+  padding: var(--lm-s3) var(--lm-s4);
+  border: 0;
+  border-radius: var(--lm-r-m);
+  background: transparent;
+  text-align: left;
+  font-size: var(--lm-t-body);
+  color: var(--lm-text-2);
+  cursor: pointer;
+}
+.lm-section-link[data-current="true"] { color: var(--lm-text); background: rgba(var(--lm-accent-rgb), 0.12); }
+.lm-section-link .lm-icon { display: none; }
+.lm-settings-group h4 { margin: var(--lm-s5) var(--lm-s4) var(--lm-s2); color: var(--lm-text-3); font-size: var(--lm-t-small); font-weight: 600; }
+.lm-settings-group:first-child h4 { margin-top: 0; }
+
+/* On a TV: menu, settings, and a pane about the selected one, all in place.
+   Only the middle part scrolls, in a layer of its own, so the page, the bar and
+   the sides aren't drawn again with every row: a 2020 LG went from 12 to 28
+   frames a second. Rows are one line; the pane has the explanation. */
+.lm-layer-fixed { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+.lm-layer-fixed > * { flex: none; }
+.lm-layer-fixed > main { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
+.lm-layer-fixed .lm-topbar { margin-bottom: var(--lm-s5); }
+[data-form="tv"] .lm-settings { flex: 1 1 0; min-height: 0; align-items: stretch; }
+[data-form="tv"] .lm-settings-nav {
+  position: relative; top: auto; flex: 0 0 15.5rem; max-height: none; margin-right: var(--lm-s4);
+  padding: var(--lm-s2); will-change: transform;
+}
+[data-form="tv"] .lm-settings-nav h2 { display: none; }
+[data-form="tv"] .lm-section-link { display: flex; align-items: center; margin-bottom: 0.125rem; padding: 0.45rem var(--lm-s3); }
+[data-form="tv"] .lm-section-link .lm-icon { display: block; flex: none; width: 1.3rem; height: 1.3rem; margin-right: var(--lm-s3); transition: transform var(--lm-d-med) var(--lm-ease-focus); }
+[data-form="tv"] .lm-section-link[data-current="true"] .lm-icon, [data-form="tv"] .lm-section-link:focus .lm-icon { color: var(--lm-accent); }
+[data-form="tv"] .lm-section-link:focus { color: var(--lm-text); }
+[data-form="tv"] .lm-section-link:focus .lm-icon { transform: scale(1.12); }
+[data-form="tv"] .lm-settings-panel { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; max-width: none; padding: var(--lm-s3) 0 0; }
+[data-form="tv"] .lm-settings-panel h3 { margin: 0 var(--lm-s5) var(--lm-s2); font-size: var(--lm-t-head); }
+[data-form="tv"] .lm-settings-scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: var(--lm-s2) var(--lm-s3) var(--lm-s5); will-change: transform; }
+[data-form="tv"] .lm-settings-scroll::-webkit-scrollbar { display: none; }
+[data-form="tv"] .lm-settings-group h4 { margin: var(--lm-s4) var(--lm-s3) var(--lm-s1); }
+[data-form="tv"] .lm-settings-group:first-child h4 { margin-top: 0; }
+[data-form="tv"] .lm-settings .lm-setting { padding: 0.55rem var(--lm-s3); margin-bottom: 0.125rem; }
+[data-form="tv"] .lm-settings .lm-setting-reset { margin-top: var(--lm-s4); color: var(--lm-text-2); }
+/* A crisp edge and a tint: the wide glow would be cut off by the scroller. */
+[data-form="tv"] .lm-settings { --lm-focus-ring: 0 0 0 2px rgba(var(--lm-accent-rgb), 0.95); }
+[data-form="tv"][data-focus-style="outline"] .lm-settings { --lm-focus-ring: 0 0 0 4px var(--lm-accent); }
+[data-form="tv"] .lm-settings .lm-setting:focus, [data-form="tv"] .lm-section-link:focus { background: rgba(var(--lm-accent-rgb), 0.16); }
+[data-form="tv"] .lm-setting:focus .lm-setting-value { color: var(--lm-text); }
+/* A slider or list row that's been picked up. */
+.lm-slider-value[data-held="true"], .lm-list-toggle[data-held="true"] { color: var(--lm-accent); font-weight: 600; }
+.lm-slider-value[data-held="true"]::before, .lm-list-toggle[data-held="true"]::before { content: "\2039"; margin-right: var(--lm-s3); }
+.lm-slider-value[data-held="true"]::after, .lm-list-toggle[data-held="true"]::after { content: "\203A"; margin-left: var(--lm-s3); }
+.lm-list-always { color: var(--lm-text-3); }
+.lm-settings-aside { flex: 0 0 19rem; margin-left: var(--lm-s5); padding-top: var(--lm-s4); }
+.lm-aside-text { animation: lm-fade-in var(--lm-d-med) linear; }
+.lm-settings-aside h4 { margin: 0 0 var(--lm-s3); font-size: var(--lm-t-head); font-weight: 650; line-height: 1.25; }
+.lm-settings-aside p { margin: 0 0 var(--lm-s4); color: var(--lm-text-2); line-height: 1.45; }
+.lm-aside-options { margin: 0; padding: 0; list-style: none; color: var(--lm-text-3); }
+.lm-aside-options li { display: flex; align-items: center; padding: var(--lm-s1) 0; }
+.lm-aside-options li[data-current="true"] { color: var(--lm-text); font-weight: 600; }
+.lm-aside-mark { flex: none; display: flex; width: 1.6rem; color: var(--lm-accent); }
+.lm-aside-mark .lm-icon { width: 1.1rem; height: 1.1rem; }
+.lm-settings-aside .lm-aside-now { color: var(--lm-text); font-weight: 600; }
+.lm-settings-aside .lm-aside-hint { padding-top: var(--lm-s3); border-top: 1px solid var(--lm-line); color: var(--lm-text-3); font-size: var(--lm-t-small); }
+.lm-settings-aside .lm-sub-preview { margin: var(--lm-s3) 0 0; }
+.lm-settings-panel { flex: 1 1 auto; padding: var(--lm-s3) var(--lm-s3) var(--lm-s4); max-width: 46rem; }
+.lm-settings-panel h3 { margin: var(--lm-s2) var(--lm-s3) var(--lm-s4); font-size: var(--lm-t-title); font-weight: 650; }
+
+.lm-setting {
+  display: block;
+  width: 100%;
+  padding: var(--lm-s3) var(--lm-s4);
+  margin-bottom: var(--lm-s1);
+  border: 0;
+  border-radius: var(--lm-r-m);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.lm-setting:focus { background: rgba(var(--lm-surface-rgb), 0.5); }
+.lm-setting-line { display: flex; align-items: center; justify-content: space-between; }
+.lm-setting-label { font-size: var(--lm-t-body); font-weight: 500; }
+.lm-setting-value { color: var(--lm-text-2); font-size: var(--lm-t-body); margin-left: var(--lm-s4); white-space: nowrap; }
+.lm-setting-help { margin-top: var(--lm-s1); color: var(--lm-text-3); font-size: var(--lm-t-small); }
+.lm-setting-source { margin-left: var(--lm-s2); color: var(--lm-text-3); font-size: var(--lm-t-small); }
+.lm-chevrons::after { content: " ›"; color: var(--lm-text-3); }
+
+/* Toggle switch. */
+.lm-switch { position: relative; display: inline-block; width: 2.25rem; height: 1.25rem; border-radius: var(--lm-r-pill); background: var(--lm-skeleton); border: 1px solid var(--lm-line); vertical-align: middle; transition: background-color var(--lm-d-fast) var(--lm-ease-focus); }
+.lm-switch::after { content: ""; position: absolute; top: 0.125rem; left: 0.125rem; width: 0.9375rem; height: 0.9375rem; border-radius: 50%; background: var(--lm-text-2); transition: transform var(--lm-d-fast) var(--lm-ease-focus); }
+.lm-switch[data-on="true"] { background: var(--lm-accent); border-color: transparent; }
+/* Phone title pages: Play, Mark watched and the three round buttons fit one
+   row (the user's choice, 2026-11-23): tighter spacing and slightly smaller
+   circles, still above the 44px touch-target minimum. Longer rows (Resume +
+   From the beginning) still wrap rather than overflow. */
+[data-form="touch"] .lm-details .lm-form-actions .lm-button { margin-right: var(--lm-s2); }
+[data-form="touch"] .lm-details .lm-form-actions .lm-button:not(.lm-button-icon) { padding-left: var(--lm-s4); padding-right: var(--lm-s4); }
+[data-form="touch"] .lm-details .lm-form-actions .lm-button-icon { width: 2.75rem; height: 2.75rem; }
+/* Home-row list on phones: a bigger tap area around the switch. */
+.lm-list-switch { display: inline-flex; align-items: center; padding: var(--lm-s2) 0 var(--lm-s2) var(--lm-s3); cursor: pointer; }
+.lm-switch[data-on="true"]::after { transform: translateX(1rem); background: #16130d; }
+
+/* A color as a circle: in the accent row, its menu and the admin's list of
+   server defaults. */
+.lm-swatch { width: 1.25rem; height: 1.25rem; border-radius: 50%; }
+/* A hairline edge so a swatch the same colour as the page (white on the
+   Light theme) still shows. */
+.lm-swatch { box-shadow: inset 0 0 0 1px var(--lm-line), 0 0 0 1px var(--lm-line); }
+.lm-color-value { display: inline-flex; align-items: center; }
+.lm-color-value .lm-swatch { flex: none; margin-right: var(--lm-s2); }
+/* The menu: five to a line on every screen, a name under each circle. */
+.lm-color-grid { display: flex; flex-wrap: wrap; margin-bottom: var(--lm-s2); }
+.lm-color-option { width: 20%; box-sizing: border-box; padding: var(--lm-s3) 0 var(--lm-s2); border-radius: var(--lm-r-m); text-align: center; color: var(--lm-text-2); cursor: pointer; }
+.lm-color-option .lm-swatch { display: flex; align-items: center; justify-content: center; width: 2.5rem; height: 2.5rem; margin: 0 auto var(--lm-s2); color: #16130d; }
+.lm-color-option .lm-icon { width: 1.25rem; height: 1.25rem; }
+.lm-color-name { display: block; font-size: var(--lm-t-small); }
+.lm-color-option:hover, .lm-color-option:focus { color: var(--lm-text); background: rgba(var(--lm-accent-rgb), 0.14); }
+.lm-color-option[data-current="true"] { color: var(--lm-text); font-weight: 600; }
+
+/* Pointer controls (desktop and touch). The row is static; its controls
+   take focus and hover. */
+.lm-setting-static { cursor: default; }
+.lm-setting-static:hover { background: rgba(var(--lm-surface-rgb), 0.35); }
+.lm-choice-pills { display: flex; flex-wrap: wrap; justify-content: flex-end; }
+.lm-choice-pill {
+  margin: 0 0 var(--lm-s1) var(--lm-s1);
+  padding: var(--lm-s1) var(--lm-s3);
+  border: 1px solid var(--lm-line);
+  border-radius: var(--lm-r-pill);
+  color: var(--lm-text-2);
+  font-size: var(--lm-t-small);
+  cursor: pointer;
+}
+.lm-choice-pill:hover { color: var(--lm-text); background: rgba(255, 255, 255, 0.08); }
+.lm-choice-pill[data-current="true"] { color: #16130d; background: var(--lm-accent); border-color: transparent; }
+.lm-select {
+  display: inline-flex; align-items: center;
+  padding: var(--lm-s1) var(--lm-s3);
+  border: 1px solid var(--lm-line);
+  border-radius: var(--lm-r-pill);
+  color: var(--lm-text);
+  font-size: var(--lm-t-small);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.lm-select:hover { background: rgba(255, 255, 255, 0.08); }
+.lm-select-caret {
+  /* Has a shape of its own in plain text too, not only inside a flex box. */
+  display: inline-block; flex: 0 0 auto; vertical-align: middle;
+  width: 0.4rem; height: 0.4rem; margin-left: var(--lm-s2);
+  border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+  transform: translateY(-20%) rotate(45deg);
+  transition: transform var(--lm-d-fast) var(--lm-ease-focus);
+}
+.lm-select[data-current="true"] .lm-select-caret { transform: translateY(20%) rotate(225deg); }
+.lm-option-list {
+  margin: var(--lm-s2) 0 var(--lm-s1);
+  padding: var(--lm-s1);
+  border-radius: var(--lm-r-m);
+  animation: lm-fade-in var(--lm-d-fast) var(--lm-ease-move);
+}
+.lm-option {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: var(--lm-s2) var(--lm-s3);
+  border-radius: var(--lm-r-s);
+  font-size: var(--lm-t-body);
+  color: var(--lm-text-2);
+  cursor: pointer;
+}
+.lm-option:hover, .lm-option:focus { color: var(--lm-text); background: rgba(255, 255, 255, 0.08); }
+.lm-option[data-current="true"] { color: var(--lm-text); }
+.lm-option[data-current="true"]::after { content: ""; width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--lm-accent); }
+.lm-range-wrap { display: flex; align-items: center; }
+.lm-range-value { min-width: 3.4rem; margin-left: var(--lm-s2); text-align: right; font-variant-numeric: tabular-nums; }
+/* Slider: accent fill up to the thumb (set inline as --lm-range-fill). */
+.lm-range {
+  -webkit-appearance: none; appearance: none;
+  width: 9rem; height: 1.25rem; margin: 0 var(--lm-s3) 0 0;
+  background: transparent; cursor: pointer;
+}
+.lm-range:focus { outline: none; }
+.lm-range::-webkit-slider-runnable-track {
+  height: 0.3rem; border-radius: var(--lm-r-pill);
+  background: linear-gradient(90deg, var(--lm-accent) var(--lm-range-fill, 0%), var(--lm-skeleton) var(--lm-range-fill, 0%));
+}
+.lm-range::-moz-range-track { height: 0.3rem; border-radius: var(--lm-r-pill); background: var(--lm-skeleton); }
+.lm-range::-moz-range-progress { height: 0.3rem; border-radius: var(--lm-r-pill); background: var(--lm-accent); }
+.lm-range::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 1rem; height: 1rem; margin-top: -0.35rem;
+  border-radius: 50%; border: 0; background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+  transition: transform var(--lm-d-fast) var(--lm-ease-focus);
+}
+.lm-range::-moz-range-thumb { width: 1rem; height: 1rem; border-radius: 50%; border: 0; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4); }
+.lm-range:hover::-webkit-slider-thumb, .lm-range:active::-webkit-slider-thumb { transform: scale(1.15); }
+.lm-range:focus::-webkit-slider-thumb { box-shadow: var(--lm-focus-ring); }
+.lm-range:focus::-moz-range-thumb { box-shadow: var(--lm-focus-ring); }
+
+/* Keyboard shortcut rows. */
+.lm-kbd {
+  display: inline-block; min-width: 1.6em; padding: 0.15em 0.5em;
+  border: 1px solid var(--lm-line); border-bottom-width: 2px; border-radius: var(--lm-r-s);
+  font: inherit; font-size: var(--lm-t-small); text-align: center; white-space: pre;
+  background: rgba(255, 255, 255, 0.06); color: var(--lm-text);
+}
+.lm-kbd[data-unset="true"] { color: var(--lm-text-3); border-style: dashed; }
+.lm-key-control { display: flex; align-items: center; }
+.lm-key-control .lm-kbd { margin-right: var(--lm-s2); }
+.lm-key-capture {
+  padding: var(--lm-s1) var(--lm-s3);
+  border: 1px solid var(--lm-accent); border-radius: var(--lm-r-pill);
+  font-size: var(--lm-t-small); color: var(--lm-text);
+  box-shadow: var(--lm-focus-ring); outline: none;
+  animation: lm-shimmer 1.6s ease-in-out infinite;
+}
+.lm-setting-note { margin-top: var(--lm-s1); color: var(--lm-accent); font-size: var(--lm-t-small); }
+
+/* Range meter. */
+.lm-slider { display: inline-block; width: 8rem; height: 0.3rem; margin-right: var(--lm-s4); border-radius: var(--lm-r-pill); background: var(--lm-skeleton); vertical-align: middle; overflow: hidden; }
+.lm-slider-fill { display: block; height: 100%; background: var(--lm-accent); }
+
+/* Row-order editor. */
+.lm-list-item .lm-setting-value { min-width: 6rem; text-align: right; }
+.lm-list-handle { color: var(--lm-text-3); margin-right: var(--lm-s3); }
+/* Dragging rows (settings_list.rs): the handle grabs; while a row is dragged
+   the others slide aside with a short transform transition, and the dragged
+   row lifts above them. Only transform animates. */
+/* Every handle gets the same box, so shown and hidden labels line up; only
+   shown rows' handles (.lm-list-grip) can be grabbed. */
+.lm-list-item .lm-list-handle { display: inline-block; padding: 0 var(--lm-s2); margin-left: calc(-1 * var(--lm-s2)); margin-right: var(--lm-s2); }
+.lm-list-grip { cursor: grab; touch-action: none; }
+[data-form="touch"] .lm-list-item .lm-list-handle { padding: var(--lm-s2) var(--lm-s3); margin: calc(-1 * var(--lm-s2)) var(--lm-s1) calc(-1 * var(--lm-s2)) calc(-1 * var(--lm-s3)); }
+.lm-list-toggle { cursor: pointer; }
+.lm-list-slot { position: relative; }
+.lm-list-dragging .lm-list-slot { transition: transform var(--lm-d-fast) var(--lm-ease-focus); }
+.lm-list-dragging .lm-list-slot-dragged { transition: none; z-index: 2; }
+.lm-list-slot-dragged .lm-list-item { background: rgba(var(--lm-surface-rgb), 0.92); box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.35); }
+.lm-list-dragging, .lm-list-dragging * { user-select: none; }
+
+/* ---------------------------------------------------------------- Desktop */
+/* Mouse and keyboard in any window size (1rem stays 15-24px). Narrow windows
+   get the compact top bar and stacked settings, like touch. */
+@media (max-width: 52rem) {
+  [data-form="desktop"] .lm-settings { display: block; }
+  /* Sections as one sideways row above the panel, so the settings start
+     near the top instead of under a full-height list. */
+  [data-form="desktop"] .lm-settings-nav {
+    display: flex; flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+    margin: 0 0 var(--lm-s4); padding: var(--lm-s2);
+  }
+  [data-form="desktop"] .lm-settings-nav::-webkit-scrollbar { display: none; }
+  [data-form="desktop"] .lm-settings-nav h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  [data-form="desktop"] .lm-section-link { flex: 0 0 auto; width: auto; margin: 0 var(--lm-s1) 0 0; white-space: nowrap; }
+  [data-form="desktop"] .lm-brand { display: none; }
+  [data-form="desktop"] .lm-clock { display: none; }
+  [data-form="desktop"] .lm-account-name { display: none; }
+  [data-form="desktop"] .lm-account-chip .lm-avatar { margin-right: 0; }
+}
+
+/* ---------------------------------------------------------------- Mobile/touch */
+[data-form="touch"] .lm-layer { padding: var(--lm-s5) var(--lm-s4); }
+[data-form="touch"] .lm-settings { display: block; }
+[data-form="touch"] .lm-settings-nav {
+  display: flex; flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+  margin: 0 0 var(--lm-s4); padding: var(--lm-s2);
+}
+[data-form="touch"] .lm-settings-nav::-webkit-scrollbar { display: none; }
+[data-form="touch"] .lm-settings-nav h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+[data-form="touch"] .lm-section-link { flex: 0 0 auto; width: auto; margin: 0 var(--lm-s1) 0 0; white-space: nowrap; }
+/* Fingers don't have focus: no glow, no zoom; taps show a brief press. */
+[data-form="touch"] .lm-focusable:focus { box-shadow: none; outline: none; }
+[data-form="touch"] .lm-card:focus .lm-card-frame, [data-form="touch"] .lm-person:focus .lm-person-photo { box-shadow: none; }
+[data-form="touch"] .lm-card:focus, [data-form="touch"] .lm-icon-button:focus { transform: none; }
+[data-form="touch"] .lm-focusable:active { opacity: 0.7; }
+/* Rows swipe and settle on a card edge. */
+/* No glow here, and less margin at the sides of the page. Cards come to rest
+   inside the padding, in line with the titles above. */
+[data-form="touch"] .lm-row-track { --lm-glow-room: var(--lm-s3); --lm-row-side: var(--lm-s4); scroll-snap-type: x proximity; scroll-padding: 0 var(--lm-row-side); -webkit-overflow-scrolling: touch; }
+[data-form="touch"] .lm-card { scroll-snap-align: start; width: 7.25rem; margin-right: var(--lm-s3); }
+[data-form="touch"] .lm-card-landscape { width: 13rem; }
+/* Compact top bar; tap targets at least 44px (2.75rem at 16px). */
+[data-form="touch"] .lm-topbar { margin-bottom: var(--lm-s4); }
+[data-form="touch"] .lm-brand, [data-form="touch"] .lm-clock { display: none; }
+/* Just the avatar in the account chip; the name is in its label. */
+[data-form="touch"] .lm-account-name { display: none; }
+/* The name is hidden, so the avatar drops the gap kept for it and sits centered. */
+[data-form="touch"] .lm-account-chip .lm-avatar { margin-right: 0; }
+[data-form="touch"] .lm-account-chip { padding: var(--lm-s1); }
+/* Signed out there's no picture, so the words stay. */
+.lm-account-signin { white-space: nowrap; }
+[data-form="touch"] .lm-account-signin { padding: 0 var(--lm-s3); }
+/* Everything tappable is at least 44px tall. */
+[data-form="touch"] .lm-select, [data-form="touch"] .lm-choice-pill, [data-form="touch"] .lm-chip-toggle,
+[data-form="touch"] .lm-toolbar .lm-button, [data-form="touch"] .lm-link[role="button"], [data-form="touch"] .lm-tag-link {
+  display: inline-flex; align-items: center; min-height: 2.75rem; box-sizing: border-box;
+}
+[data-form="touch"] .lm-alpha-letter { min-width: 2.25rem; height: 2.75rem; line-height: 2.75rem; }
+[data-form="touch"] .lm-range { flex: 1 1 auto; height: 2.75rem; }
+/* The slider gets a line of its own: beside it, a name broke into three. */
+[data-form="touch"] .lm-setting-line.lm-setting-wide { display: block; }
+[data-form="touch"] .lm-nav-item { padding: var(--lm-s2) var(--lm-s2); margin: 0; min-height: 2.75rem; display: flex; align-items: center; flex: 0 0 auto; }
+/* Phones: the nav may shrink (and scroll sideways as a last resort) but the
+   account button always stays whole at the right; admins get a fourth item. */
+[data-form="touch"] .lm-nav { min-width: 0; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+[data-form="touch"] .lm-nav::-webkit-scrollbar { display: none; }
+/* No pointing at things here, so the open place shows its name instead. With
+   many places a narrow phone has no room for that either. */
+[data-form="touch"] .lm-nav-place .lm-nav-name { max-width: 0; opacity: 0; }
+[data-form="touch"] .lm-nav-place[data-current="true"] .lm-nav-name { max-width: 9rem; opacity: 1; }
+[data-form="touch"] .lm-nav-place[data-current="true"] .lm-nav-name > span { transform: none; }
+[data-form="touch"] .lm-nav-place .lm-icon { transform: none; }
+@media (max-width: 30rem) {
+  [data-form="touch"] .lm-nav:not([data-many="false"]) .lm-nav-place[data-current="true"] .lm-nav-name { max-width: 0; opacity: 0; }
+  [data-form="touch"] .lm-nav[data-many="true"] .lm-nav-place { padding: var(--lm-s2) 0.4rem; }
+  /* All eight: an admin who can also request titles. */
+  [data-form="touch"] .lm-nav[data-many="most"] .lm-nav-place { padding: var(--lm-s2) 0.25rem; }
+}
+[data-form="touch"] .lm-topbar-end { flex: 0 0 auto; margin-left: var(--lm-s2); }
+[data-form="touch"] .lm-icon-button { width: 2.75rem; height: 2.75rem; }
+[data-form="touch"] .lm-icon-button-main { width: 3.25rem; height: 3.25rem; }
+[data-form="touch"] .lm-player-top { top: var(--lm-s4); left: var(--lm-s4); right: var(--lm-s4); }
+[data-form="touch"] .lm-player-bottom { left: var(--lm-s3); right: var(--lm-s3); bottom: var(--lm-s3); padding: 0 var(--lm-s1); }
+/* Track and info panels become a sheet from the bottom. */
+[data-form="touch"] .lm-player-menu { top: auto; left: var(--lm-s3); right: var(--lm-s3); bottom: var(--lm-s3); width: auto; max-width: none; max-height: 60vh; }
+[data-form="touch"] .lm-skip, [data-form="touch"] .lm-upnext { right: var(--lm-s3); bottom: calc(var(--lm-s3) + var(--lm-bar-h, 8rem) + var(--lm-s3)); }
+[data-form="touch"] .lm-subs[data-raised="true"] { transform: translateY(calc(var(--lm-sub-bottom, 7vh) - var(--lm-s3) - var(--lm-bar-h, 8rem) - var(--lm-s4))); }
+
+/* ---------------------------------------------------------------- Screen-reader only */
+.lm-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ================================================================ Phase 2: media */
+
+/* Screen backdrop image (focused title). A new one fades in while the old one
+   fades out, once it has loaded (media.rs `ScreenBackdrop`). Tier A blurs it live; tier B gets a
+   server-blurred image; tier C keeps it very dim. */
+.lm-backdrop-image {
+  position: absolute;
+  top: -4%; right: -4%; bottom: -4%; left: -4%;
+  width: 108%; height: 108%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 900ms linear;
+}
+.lm-backdrop-image[data-shown="true"] { opacity: 0.38; }
+/* Keeps the page in one piece while something behind it fades. Without this,
+   Chromium 68 gives everything that lies above a fading element a layer of its
+   own: measured on a 2020 LG, Home went from 19 layers to 630 at every change
+   of the banner, and drew 10 frames of the fade instead of 40. `opacity`, not
+   `transform`: that would move the dialogs and toasts inside (position: fixed).
+   Not in tier A, where glass has to see the background through the page. */
+[data-tier="b"] .lm-layer, [data-tier="c"] .lm-layer,
+[data-tier="b"] .lm-row, [data-tier="c"] .lm-row,
+[data-tier="b"] .lm-topbar, [data-tier="c"] .lm-topbar,
+[data-tier="b"] .lm-nav, [data-tier="c"] .lm-nav,
+[data-tier="b"] .lm-hero, [data-tier="c"] .lm-hero,
+[data-tier="b"] .lm-hero-dots, [data-tier="c"] .lm-hero-dots,
+[data-tier="b"] .lm-backdrop-image, [data-tier="c"] .lm-backdrop-image { will-change: opacity; }
+[data-tier="a"] .lm-backdrop-image { filter: blur(28px) saturate(1.25); }
+[data-tier="c"] .lm-backdrop-image[data-shown="true"] { opacity: 0.18; }
+@media (prefers-reduced-motion: reduce) { .lm-backdrop-image { transition: none; } }
+.lm-backdrop::after {
+  content: "";
+  position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
+  background: linear-gradient(180deg, rgba(0,0,0,0.15) 0%, rgba(0,0,0,0.55) 70%, var(--lm-bg) 100%);
+}
+[data-theme="light"] .lm-backdrop::after { background: linear-gradient(180deg, rgba(238,236,231,0.35) 0%, var(--lm-bg) 85%); }
+/* 2020 and 2021 TVs (no `inset`): the shade is a second layer as large as the
+   screen, and their graphics chips need longer than a frame for both. The
+   picture alone, dimmer, is about as dark. A 2020 LG gained 5 to 9 frames a
+   second. */
+@supports not (inset: 0) {
+  /* Cards don't grow there, but the browser still ran the movement: 31 frames
+     a second with it, 47 without. */
+  [data-motion="lite"] .lm-card, [data-motion="lite"] .lm-card-frame, [data-motion="lite"] .lm-search-genre-tile { transition: none; }
+  [data-motion="lite"] .lm-card:focus { transform: none; }
+  [data-form="tv"] .lm-backdrop::after { display: none; }
+  /* One flat color behind everything instead of two large gradients, and
+     posters rounded once instead of three times (frame, picture and the box
+     between them, each a mask to draw): Discover went from 22 to 38 frames a
+     second on a 2020 LG with both. */
+  [data-form="tv"] .lm-backdrop { background: var(--lm-bg); }
+  [data-form="tv"] .lm-card-frame, [data-form="tv"] .lm-card-frame .lm-art { overflow: visible; }
+  [data-form="tv"] .lm-card-frame .lm-art, [data-form="tv"] .lm-card-frame .lm-art img, [data-form="tv"] .lm-card-frame .lm-card-art::after { border-radius: inherit; }
+  [data-form="tv"] .lm-backdrop-brand { transition: none; }
+  [data-form="tv"] .lm-backdrop-image[data-shown="true"] { opacity: 0.22; }
+  [data-form="tv"][data-tier="c"] .lm-backdrop-image[data-shown="true"] { opacity: 0.12; }
+}
+[data-backdrops="off"] .lm-backdrop-image { display: none; }
+/* The splash's green and amber shapes, on pages without artwork. Made for a
+   wide, dark screen; lies over the shade above, which would hide the lower one. */
+.lm-backdrop-brand { display: none; position: absolute; top: 0; left: 0; z-index: 1; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 600ms linear; }
+[data-theme="dark"][data-backdrops="on"] .lm-backdrop-brand { display: block; }
+.lm-backdrop-brand[data-shown="true"] { opacity: 0.5; }
+/* A TV's copy of it is dimmed already, and solid (see brand.rs). */
+[data-form="tv"] .lm-backdrop-brand[data-shown="true"] { opacity: 1; }
+[data-motion="off"] .lm-backdrop-brand { transition: none; }
+@media (prefers-reduced-motion: reduce) { .lm-backdrop-brand { transition: none; } }
+@media (max-aspect-ratio: 1/1) { [data-theme="dark"][data-backdrops="on"] .lm-backdrop-brand { display: none; } }
+@keyframes lm-fade-in { from { opacity: 0; } }
+@keyframes lm-drift {
+  from { transform: scale(1.02) translate3d(0, 0, 0); }
+  to { transform: scale(1.1) translate3d(-1.5%, -1%, 0); }
+}
+[data-motion^="cinematic"] .lm-spotlight-art img,
+[data-motion^="cinematic"] .lm-details-banner img { animation: lm-drift 38s ease-in-out infinite alternate; }
+
+/* Artwork with BlurHash placeholder: the placeholder is the element's own
+   background (a stretched tiny bitmap reads as a soft blur); the image fades
+   in on top. */
+.lm-art {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--lm-skeleton);
+  background-size: cover;
+  background-position: center;
+}
+.lm-art img {
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity var(--lm-d-med) var(--lm-ease-move);
+}
+.lm-art[data-loaded="true"] img { opacity: 1; }
+/* Stands in for a picture that waits until its slot is on screen. */
+.lm-art-wait { position: absolute; top: 0; left: 0; right: 0; bottom: 0; }
+/* No picture: the title (cards) or initials (people) in the slot, so a
+   missing poster reads as designed rather than as a hole. */
+.lm-art-fallback {
+  position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+  display: flex; align-items: center; justify-content: center;
+  padding: var(--lm-s3); text-align: center; overflow: hidden;
+  color: var(--lm-text-2); font-size: var(--lm-t-body); font-weight: 600; line-height: 1.25;
+  word-break: break-word;
+}
+.lm-person-photo .lm-art-fallback { padding: 0; font-size: var(--lm-t-head); letter-spacing: 0.04em; color: var(--lm-text-3); }
+
+/* Cards (real media). The frame keeps the 2:3 / 16:9 box via padding-top. */
+.lm-card-frame { position: relative; border-radius: var(--lm-r-m); overflow: hidden; transition: box-shadow var(--lm-d-fast) var(--lm-ease-focus); }
+.lm-card-art { width: 100%; padding-top: 150%; border-radius: var(--lm-r-m); }
+.lm-card-landscape .lm-card-art { padding-top: 56.25%; }
+/* Album covers and artist photos. */
+.lm-card-square .lm-card-art, .lm-side-art-square .lm-card-art { padding-top: 100%; }
+.lm-card-title {
+  margin-top: var(--lm-s2);
+  font-size: var(--lm-t-small);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lm-card-sub { font-size: var(--lm-t-small); color: var(--lm-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Titles under posters are a choice on TVs. Wide artwork and albums keep
+   theirs: there the picture often doesn't say what it is. */
+[data-card-titles="selected"] .lm-card:not(.lm-card-landscape):not(.lm-card-square) .lm-card-title,
+[data-card-titles="selected"] .lm-card:not(.lm-card-landscape):not(.lm-card-square) .lm-card-sub { opacity: 0; transition: opacity var(--lm-d-fast) linear; }
+[data-card-titles="selected"] .lm-card:focus .lm-card-title, [data-card-titles="selected"] .lm-card:focus .lm-card-sub { opacity: 1 !important; }
+[data-card-titles="never"] .lm-card:not(.lm-card-landscape):not(.lm-card-square) .lm-card-title,
+[data-card-titles="never"] .lm-card:not(.lm-card-landscape):not(.lm-card-square) .lm-card-sub { display: none; }
+.lm-progress { position: absolute; left: var(--lm-s2); right: var(--lm-s2); bottom: var(--lm-s2); height: 0.2rem; border-radius: var(--lm-r-pill); background: rgba(0,0,0,0.5); overflow: hidden; }
+.lm-progress-fill { display: block; height: 100%; background: var(--lm-accent); }
+/* Watched: the accent color, so it's seen at a glance on any poster. The dark
+   edge keeps it apart from artwork of the same color. */
+.lm-badge-played {
+  position: absolute; top: var(--lm-s2); right: var(--lm-s2);
+  display: flex; align-items: center; justify-content: center;
+  width: 1.2rem; height: 1.2rem; border-radius: 50%;
+  background: var(--lm-accent); color: #16130d;
+  box-shadow: 0 0 0 1px rgba(10, 11, 14, 0.35), 0 1px 0.3rem rgba(10, 11, 14, 0.5);
+}
+.lm-badge-played .lm-icon { width: 0.8rem; height: 0.8rem; }
+[data-form="tv"] .lm-badge-played { width: 1.5rem; height: 1.5rem; }
+[data-form="tv"] .lm-badge-played .lm-icon { width: 1rem; height: 1rem; }
+.lm-card-library .lm-card-art { padding-top: 56.25%; }
+.lm-library-icon { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; color: var(--lm-accent); }
+.lm-library-icon .lm-icon { width: 2rem; height: 2rem; }
+
+/* Spotlight banner. Borderless: it pulls up under the top bar and the
+   artwork fades out at the top and bottom through a mask, so it dissolves
+   into whatever is behind it (backdrop, theme, glass tier) instead of ending
+   on a painted edge that never quite matches the page. The shade only
+   darkens the text side; it never paints the page colour. */
+.lm-spotlight {
+  position: relative;
+  min-height: 24rem;
+  margin: calc(-1 * var(--lm-s6)) calc(-1 * var(--lm-safe-x)) var(--lm-s5);
+  padding: var(--lm-s7) var(--lm-safe-x) var(--lm-s6);
+  display: flex;
+  align-items: flex-end;
+}
+.lm-notice + .lm-spotlight { margin-top: 0; }
+.lm-spotlight-empty { min-height: 24rem; }
+.lm-spotlight-art { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
+/* The picture reaches the top and sides of the screen, behind the bar. Set on
+   the banner itself: its picture and its shade both need it, and without it
+   their `top` is `auto`, which leaves them no height at all. */
+.lm-spotlight, .lm-details-banner { --lm-under-bar: calc(var(--lm-safe-y) + 3.5rem); }
+.lm-notice + .lm-spotlight, .lm-notice + .lm-details .lm-details-banner { --lm-under-bar: 0rem; }
+.lm-hero-stage, .lm-details-banner .lm-art {
+  position: absolute; top: calc(-1 * var(--lm-under-bar)); right: 0; bottom: 0; left: 0;
+  /* Prefixed first: Chromium 68/69 (2020 TVs) only know -webkit-mask. */
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 58%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 58%, transparent 100%);
+  background-color: transparent;
+}
+.lm-spotlight-art img { object-position: center 25%; }
+.lm-spotlight-shade {
+  position: absolute; top: calc(-1 * var(--lm-under-bar)); right: 0; bottom: 0; left: 0;
+  /* Left: the overview ends at about 43% of the width, and it's still dark
+     there, so it can be read over a white sky. Top: a little, for the bar. */
+  background:
+    linear-gradient(180deg, rgba(7,8,11,0.5) 0%, rgba(7,8,11,0) 9rem),
+    linear-gradient(90deg, rgba(7,8,11,0.84) 0%, rgba(7,8,11,0.74) 30%, rgba(7,8,11,0.58) 43%, rgba(7,8,11,0) 72%);
+  /* Faded at the bottom, or the shade's own edge shows; it stays strong lower
+     down, where the title and buttons sit. */
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 78%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 78%, transparent 100%);
+  pointer-events: none;
+}
+[data-theme="light"] .lm-spotlight-shade {
+  background:
+    linear-gradient(180deg, rgba(238,236,231,0.6) 0%, rgba(238,236,231,0) 9rem),
+    linear-gradient(90deg, rgba(238,236,231,0.9) 0%, rgba(238,236,231,0.8) 30%, rgba(238,236,231,0.64) 43%, rgba(238,236,231,0) 72%);
+}
+/* On phones the text runs the full width, so a shade that fades out at 72%
+   leaves the right half of the overview over raw artwork: shade evenly. */
+[data-form="touch"] .lm-spotlight-shade { background: rgba(7,8,11,0.62); }
+[data-form="touch"][data-theme="light"] .lm-spotlight-shade { background: rgba(238,236,231,0.8); }
+.lm-spotlight-body { position: relative; width: 100%; max-width: 30rem; }
+.lm-spotlight .lm-overview { color: var(--lm-text); }
+.lm-logo { display: block; max-width: 20rem; max-height: 7rem; margin-bottom: var(--lm-s4); object-fit: contain; object-position: left bottom; }
+/* Most clear logos are white: a dark edge keeps them readable on the Light
+   theme without recoloring the ones that aren't. */
+[data-theme="light"] .lm-logo { filter: drop-shadow(0 0 0.08rem rgba(0,0,0,0.7)) drop-shadow(0 0.1rem 0.5rem rgba(0,0,0,0.45)); }
+/* The logo is the page's heading. */
+.lm-logo-title { margin: 0; line-height: 0; }
+/* An episode or season under its show's logo. */
+.lm-details-name { margin: 0 0 var(--lm-s2); font-size: var(--lm-t-title); font-weight: 650; line-height: 1.2; }
+.lm-spotlight-title { margin: 0 0 var(--lm-s3); font-size: var(--lm-t-display); font-weight: 650; line-height: 1.05; }
+.lm-meta { margin: 0 0 var(--lm-s3); color: var(--lm-text-2); font-size: var(--lm-t-body); }
+.lm-meta-line { display: flex; flex-wrap: wrap; align-items: center; }
+.lm-meta-line > * { margin: 0 var(--lm-s2) var(--lm-s1) 0; }
+.lm-hero-actions .lm-button { margin-right: var(--lm-s3); }
+.lm-overview { margin: 0 0 var(--lm-s5); color: var(--lm-text-2); font-size: var(--lm-t-body); max-width: 30rem; white-space: pre-line; }
+.lm-clamp-3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.lm-clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.lm-clamp-4 { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+/* A clamped display title: its tight 1.05 line height would let the clamp's
+   hidden overflow cut the last line's descenders (g, y, p). */
+.lm-spotlight-title.lm-clamp-3 { line-height: 1.12; padding-bottom: 0.08em; }
+/* "More" under a clamped overview: a quiet link, Play stays the primary action. */
+.lm-overview-more { display: inline-block; margin: calc(-1 * var(--lm-s4)) 0 var(--lm-s5); }
+.lm-tagline { margin: 0 0 var(--lm-s3); font-style: italic; color: var(--lm-text-2); }
+.lm-genres { margin: 0 0 var(--lm-s5); color: var(--lm-text-3); font-size: var(--lm-t-small); }
+
+/* Details. */
+.lm-details { position: relative; min-height: 26rem; margin: calc(-1 * var(--lm-s6)) calc(-1 * var(--lm-safe-x)) var(--lm-s6); padding: var(--lm-s7) var(--lm-safe-x) var(--lm-s5); display: flex; align-items: flex-end; }
+.lm-details-banner { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
+/* Wide enough for a full row of actions (Resume, From the beginning, Mark
+   watched, Hide); text blocks inside keep their own narrower measure. */
+.lm-details-body { position: relative; max-width: 48rem; }
+/* A title's page opens on its picture: about two thirds of the screen, with
+   the top of the first row showing below it. */
+[data-form="tv"] .lm-details { min-height: 72vh; }
+.lm-details-body .lm-overview { max-width: 36rem; }
+.lm-seasons { display: flex; flex-wrap: wrap; margin-bottom: var(--lm-s4); }
+.lm-seasons .lm-nav-item { margin: 0 var(--lm-s2) var(--lm-s2) 0; }
+.lm-person { flex: 0 0 auto; width: 6rem; margin-right: var(--lm-s4); border-radius: var(--lm-r-m); text-align: center; }
+.lm-person-photo { width: 6rem; padding-top: 100%; border-radius: 50%; }
+/* Most names need two lines at this width; cut off, they're no use. */
+.lm-person .lm-card-title { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.25; }
+.lm-person:focus { box-shadow: none; }
+.lm-person:focus .lm-person-photo { box-shadow: var(--lm-focus-ring); }
+
+/* Library grid (flex-wrap + margins: no grid gap on Chromium 68). */
+.lm-page-head { display: flex; align-items: baseline; margin-bottom: var(--lm-s4); }
+.lm-page-head h1, .lm-page-head h2 { margin: 0 var(--lm-s3) 0 0; font-size: var(--lm-t-title); font-weight: 650; }
+.lm-count { color: var(--lm-text-3); font-size: var(--lm-t-small); }
+.lm-grid { display: flex; flex-wrap: wrap; margin: 0 calc(-1 * var(--lm-s2)); }
+.lm-grid-cell { padding: var(--lm-s2) var(--lm-s2) var(--lm-s4); }
+.lm-grid-cell .lm-card { margin-right: 0; }
+/* TVs and computers: equal columns that reach both margins. The root font size
+   follows the window, so the count does too (`card_width` in media.rs asks for
+   pictures this wide). */
+[data-form="tv"] .lm-grid-cell, [data-form="desktop"] .lm-grid-cell { box-sizing: border-box; width: 14.2857%; }
+[data-form="tv"] .lm-grid-landscape .lm-grid-cell, [data-form="desktop"] .lm-grid-landscape .lm-grid-cell { width: 25%; }
+[data-form="tv"] .lm-grid-cell .lm-card, [data-form="desktop"] .lm-grid-cell .lm-card { width: 100%; }
+@media (max-width: 1100px) {
+  [data-form="desktop"] .lm-grid-cell { width: 20%; }
+  [data-form="desktop"] .lm-grid-landscape .lm-grid-cell { width: 33.333%; }
+}
+@media (max-width: 760px) {
+  [data-form="desktop"] .lm-grid-cell { width: 33.333%; }
+  [data-form="desktop"] .lm-grid-landscape .lm-grid-cell { width: 50%; }
+}
+@media (min-width: 2300px) {
+  [data-form="desktop"] .lm-grid-cell { width: 11.111%; }
+  [data-form="desktop"] .lm-grid-landscape .lm-grid-cell { width: 20%; }
+}
+/* Phones and tablets: as many equal columns as fit, so the grid fills the
+   width instead of leaving a strip at the side. */
+[data-form="touch"] .lm-grid-cell { box-sizing: border-box; width: 33.333%; }
+[data-form="touch"] .lm-grid-landscape .lm-grid-cell { width: 50%; }
+[data-form="touch"] .lm-grid-cell .lm-card { width: 100%; }
+@media (min-width: 30rem) {
+  [data-form="touch"] .lm-grid-cell { width: 25%; }
+}
+@media (min-width: 40rem) {
+  [data-form="touch"] .lm-grid-cell { width: 16.666%; }
+  [data-form="touch"] .lm-grid-landscape .lm-grid-cell { width: 33.333%; }
+}
+@media (min-width: 60rem) {
+  [data-form="touch"] .lm-grid-cell { width: 12.5%; }
+  [data-form="touch"] .lm-grid-landscape .lm-grid-cell { width: 25%; }
+}
+
+/* Forms (connect, sign in, accounts). */
+.lm-form { max-width: 30rem; margin: var(--lm-s5) auto; padding: var(--lm-s6); }
+.lm-form h1 { margin: 0 0 var(--lm-s3); font-size: var(--lm-t-title); font-weight: 650; }
+.lm-form-kicker { margin: 0 0 var(--lm-s2); color: var(--lm-text-3); font-size: var(--lm-t-small); }
+.lm-form-intro { margin: 0 0 var(--lm-s5); color: var(--lm-text-2); }
+.lm-form-error { margin: var(--lm-s3) 0; color: var(--lm-error); }
+.lm-form-actions { margin-top: var(--lm-s5); }
+/* Bottom margin keeps rows apart when buttons wrap on narrow screens. */
+.lm-form-actions .lm-button { margin-right: var(--lm-s3); margin-bottom: var(--lm-s2); }
+.lm-field { display: block; margin-bottom: var(--lm-s4); }
+.lm-field-label { display: block; margin-bottom: var(--lm-s2); font-size: var(--lm-t-small); color: var(--lm-text-2); }
+.lm-field-input {
+  display: block;
+  width: 100%;
+  padding: var(--lm-s3) var(--lm-s4);
+  border: 1px solid var(--lm-line);
+  border-radius: var(--lm-r-m);
+  background: rgba(var(--lm-surface-rgb), 0.7);
+  color: var(--lm-text);
+  font: inherit;
+  font-size: var(--lm-t-body);
+}
+.lm-field-input::placeholder { color: var(--lm-text-3); }
+.lm-field-hint { margin: calc(-1 * var(--lm-s2)) 0 var(--lm-s4); font-size: var(--lm-t-small); color: var(--lm-text-3); }
+.lm-qc-code {
+  margin: var(--lm-s4) 0;
+  font-size: 2.5rem;
+  font-weight: 700;
+  letter-spacing: 0.35em;
+  font-variant-numeric: tabular-nums;
+}
+.lm-qc-waiting { color: var(--lm-text-3); }
+
+/* Top bar end: clock and account chip. */
+.lm-topbar-end { display: flex; align-items: center; }
+.lm-topbar-end .lm-clock { margin-right: var(--lm-s4); }
+.lm-account-chip { display: flex; align-items: center; border: 1px solid var(--lm-line); }
+.lm-avatar {
+  display: inline-block;
+  width: 1.3rem; height: 1.3rem; line-height: 1.3rem;
+  margin-right: var(--lm-s2);
+  border-radius: 50%;
+  text-align: center; font-size: var(--lm-t-small); font-weight: 700;
+  background: var(--lm-accent); color: #16130d;
+}
+
+.lm-search-bar { max-width: 34rem; margin-bottom: var(--lm-s5); }
+/* The field's label is the page's title. */
+.lm-search-bar .lm-field-label { display: block; margin-bottom: var(--lm-s3); color: var(--lm-text); font-size: var(--lm-t-title); font-weight: 650; line-height: 1.2; }
+/* Chrome draws its clear button in blue; a remote can't reach it at all. */
+input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) brightness(1.4); }
+[data-form="tv"] input[type="search"]::-webkit-search-cancel-button { display: none; }
+/* Type chips sit under the field they filter, left-aligned with it (the
+   shared pill row is right-aligned for settings rows). */
+.lm-search-chips { justify-content: flex-start; max-width: 40rem; margin: calc(-1 * var(--lm-s3)) 0 var(--lm-s5); }
+.lm-search-chips .lm-choice-pill { margin: 0 var(--lm-s1) var(--lm-s1) 0; }
+.lm-loading, .lm-empty { color: var(--lm-text-3); padding: var(--lm-s4) 0; }
+
+/* ---------------------------------------------------------------- Player */
+/* Full-screen video. Chrome fades out after a few seconds of playback; the
+   video stays the hero. Chromium 68 rules apply: no flex gap, no inset. */
+.lm-player {
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0;
+  background: #000;
+  /* Always dark, whatever the theme: without this the menus inherit the Light
+     theme's near-black text from the page. */
+  color: var(--lm-text);
+  overflow: hidden;
+  outline: none;
+}
+.lm-player[data-controls="hidden"] { cursor: none; }
+.lm-player-video {
+  position: absolute; top: 0; left: 0;
+  width: 100%; height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+/* Fill: cover the screen and trim the picture's edges instead of showing
+   black bars (the Picture size setting, Z, or the button in the bar). */
+.lm-player-video[data-fit="fill"] { object-fit: cover; }
+/* Covers the picture while a film opens: a TV shows the frame at the place to
+   resume at for a second before it moves, which looked like a freeze. */
+.lm-player-opening {
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0;
+  background: #000; opacity: 0; pointer-events: none;
+  transition: opacity var(--lm-d-med) var(--lm-ease-move);
+}
+.lm-player-opening[data-on="true"] { opacity: 1; transition: none; }
+/* The title's artwork on that cover, dimmed so the controls stay readable. */
+.lm-opening-art {
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0;
+  opacity: 0; transition: opacity var(--lm-d-med) var(--lm-ease-move);
+}
+.lm-opening-art[data-seen="true"] { opacity: 1; }
+.lm-opening-back { width: 100%; height: 100%; object-fit: cover; opacity: 0.38; }
+.lm-opening-logo {
+  position: absolute; left: 50%; bottom: calc(50% + 3.5rem);
+  max-width: 22rem; max-height: 8rem; object-fit: contain;
+  transform: translateX(-50%);
+}
+[data-motion="off"] .lm-opening-art { transition: none; }
+/* No line of dialogue over the dark screen either. */
+.lm-player-opening[data-on="true"] ~ .lm-subs,
+.lm-player-opening[data-on="true"] ~ .lm-ass-area,
+.lm-player-opening[data-on="true"] ~ canvas { visibility: hidden; }
+.lm-player-chrome {
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0;
+  pointer-events: none;
+  transition: opacity var(--lm-d-med) var(--lm-ease-move);
+}
+.lm-player[data-controls="hidden"] .lm-player-chrome { opacity: 0; }
+.lm-player[data-controls="hidden"] .lm-player-chrome * { pointer-events: none !important; }
+.lm-player-chrome > * { pointer-events: auto; }
+/* Soft shade top and bottom so white text reads over any frame. Kept short
+   and light: the controls float over the picture rather than sitting on a
+   panel, so as little of the frame as possible is darkened. */
+.lm-player-chrome::before, .lm-player-chrome::after {
+  content: ""; position: absolute; left: 0; right: 0; pointer-events: none;
+}
+.lm-player-chrome::before { top: 0; height: 7rem; background: linear-gradient(rgba(0,0,0,0.42), transparent); }
+.lm-player-chrome::after { bottom: 0; height: 9.5rem; background: linear-gradient(transparent, rgba(0,0,0,0.5)); }
+
+.lm-player-top {
+  position: absolute; top: var(--lm-safe-y); left: var(--lm-safe-x); right: var(--lm-safe-x);
+  display: flex; align-items: center; z-index: 1;
+}
+.lm-player-title { margin-left: var(--lm-s4); min-width: 0; }
+.lm-player-title h1 { margin: 0; font-size: var(--lm-t-title); font-weight: 650; }
+.lm-player-title p { margin: var(--lm-s1) 0 0; color: var(--lm-text-2); font-size: var(--lm-t-body); }
+.lm-player-logo { display: block; max-height: 3.5rem; max-width: 18rem; object-fit: contain; object-position: left center; }
+
+.lm-player-bottom {
+  position: absolute; left: var(--lm-safe-x); right: var(--lm-safe-x); bottom: var(--lm-safe-y);
+  padding: 0 var(--lm-s2);
+  z-index: 1;
+  color: #fff;
+}
+.lm-player-times {
+  display: flex; justify-content: space-between;
+  margin-top: var(--lm-s1);
+  font-size: var(--lm-t-small); color: rgba(255, 255, 255, 0.72);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+.lm-player-buttons { display: flex; justify-content: space-between; align-items: center; margin-top: var(--lm-s1); }
+/* Secondary controls stay dimmed so the bar doesn't compete with the
+   picture; they brighten when pointed at or focused. */
+.lm-player-chrome .lm-icon-button:not(.lm-icon-button-main) { opacity: 0.72; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5)); }
+.lm-player-chrome .lm-icon-button:hover, .lm-player-chrome .lm-icon-button:focus, .lm-player-chrome .lm-icon-button[data-current="true"] { opacity: 1; }
+.lm-player-bottom .lm-icon-button-main { background: rgba(255, 255, 255, 0.14); }
+.lm-player-group { display: flex; align-items: center; }
+.lm-player-group > * + * { margin-left: var(--lm-s2); }
+
+.lm-icon { width: 1em; height: 1em; display: block; }
+.lm-icon-button {
+  display: flex; align-items: center; justify-content: center;
+  width: 2.5rem; height: 2.5rem;
+  border-radius: var(--lm-r-pill);
+  font-size: 1.25rem;
+  color: var(--lm-text);
+  cursor: pointer;
+  transition: background var(--lm-d-fast) var(--lm-ease-focus), transform var(--lm-d-fast) var(--lm-ease-focus);
+}
+.lm-icon-button:hover, .lm-icon-button:focus, .lm-icon-button[data-current="true"] { background: rgba(255, 255, 255, 0.14); }
+.lm-icon-button:focus { transform: scale(var(--lm-focus-scale)); box-shadow: 0 0 0 2px var(--lm-accent); }
+.lm-icon-button-main { width: 3rem; height: 3rem; font-size: 1.5rem; }
+
+/* Scrub bar: a thin track; a thumb appears when it's focused or hovered.
+   The track is never scaled: scaling it stretched the round thumb into an
+   oval and flattened the rounded ends. */
+.lm-scrub { position: relative; padding: var(--lm-s1) 0; cursor: pointer; outline: none; }
+/* Hovering moves focus here, and the global focus ring drew a hard box around
+   the whole padded bar. The thumb (grown, glowing) shows focus instead. */
+.lm-scrub:focus { box-shadow: none; }
+/* touch-action: a finger drag scrubs instead of scrolling the page. */
+.lm-scrub-hit { padding: var(--lm-s3) 0; touch-action: none; }
+.lm-scrub-track {
+  position: relative; height: 0.25rem;
+  border-radius: var(--lm-r-pill);
+  background: rgba(255, 255, 255, 0.24);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  transition: background var(--lm-d-fast) var(--lm-ease-focus);
+}
+.lm-scrub:focus .lm-scrub-track, .lm-scrub:hover .lm-scrub-track { background: rgba(255, 255, 255, 0.32); }
+.lm-scrub-buffer, .lm-scrub-played {
+  position: absolute; top: 0; left: 0; bottom: 0; border-radius: var(--lm-r-pill);
+}
+.lm-scrub-buffer { background: rgba(255, 255, 255, 0.3); }
+.lm-scrub-played { background: var(--lm-accent); }
+.lm-scrub-thumb {
+  position: absolute; top: 50%;
+  width: 0.875rem; height: 0.875rem; margin: -0.4375rem 0 0 -0.4375rem;
+  border-radius: 50%; background: #fff;
+  box-shadow: 0 0 0 0.25rem rgba(var(--lm-accent-rgb), 0.35);
+  opacity: 0; transition: opacity var(--lm-d-fast) var(--lm-ease-focus);
+}
+.lm-scrub:focus .lm-scrub-thumb, .lm-scrub:hover .lm-scrub-thumb { opacity: 1; }
+/* Keyboard/remote focus: a stronger halo on the thumb (the ring's job). */
+.lm-scrub:focus .lm-scrub-thumb { box-shadow: 0 0 0 0.3rem rgba(var(--lm-accent-rgb), 0.55), 0 0 1rem rgba(var(--lm-accent-rgb), 0.45); }
+.lm-scrub-dragging .lm-scrub-thumb { opacity: 1; }
+.lm-scrub-preview {
+  position: absolute; bottom: 100%; margin-bottom: var(--lm-s3);
+  transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center;
+  pointer-events: none;
+}
+.lm-scrub-tile {
+  border-radius: var(--lm-r-m);
+  background-color: #000; background-repeat: no-repeat;
+  box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.5), 0 0 0 1px var(--lm-line);
+  margin-bottom: var(--lm-s2);
+}
+.lm-scrub-preview span {
+  padding: var(--lm-s1) var(--lm-s2); border-radius: var(--lm-r-s);
+  background: rgba(0, 0, 0, 0.7); font-size: var(--lm-t-small); font-variant-numeric: tabular-nums;
+}
+
+/* Track and info panels slide in from the right. */
+.lm-player-menu {
+  position: absolute; top: var(--lm-safe-y); right: var(--lm-safe-x);
+  /* As tall as what's in it, and never over the control bar. */
+  max-height: calc(100vh - 2 * var(--lm-safe-y) - var(--lm-bar-h, 8rem) - var(--lm-s3));
+  width: 20rem; max-width: 80vw;
+  padding: var(--lm-s5);
+  overflow-y: auto; z-index: 2;
+  animation: lm-panel-in var(--lm-d-med) var(--lm-ease-move);
+}
+@keyframes lm-panel-in { from { opacity: 0; transform: translateX(1.5rem); } }
+.lm-player-menu h2 { margin: 0 0 var(--lm-s4); font-size: var(--lm-t-head); font-weight: 650; }
+.lm-menu-item {
+  display: flex; justify-content: space-between; align-items: baseline;
+  padding: var(--lm-s3) var(--lm-s4);
+  border-radius: var(--lm-r-m);
+  cursor: pointer;
+}
+.lm-menu-item + .lm-menu-item { margin-top: var(--lm-s1); }
+.lm-menu-item:hover, .lm-menu-item:focus { background: rgba(255, 255, 255, 0.1); }
+.lm-menu-item:focus { box-shadow: 0 0 0 2px var(--lm-accent); }
+.lm-menu-item[data-current="true"]::after { content: ""; flex: none; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--lm-accent); margin-left: var(--lm-s3); align-self: center; }
+/* Chapter starts on the scrub track: thin dark notches, quieter than the
+   white bookmark marks. */
+.lm-scrub-chapter {
+  position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px;
+  background: rgba(0, 0, 0, 0.55); pointer-events: none;
+}
+/* Chapters menu: still, name and start time. Wider than the track menus
+   so the stills are big enough to recognise a scene. */
+.lm-player-chapters { width: 26rem; }
+.lm-chapter-item { display: flex; align-items: center; padding: var(--lm-s2); border-radius: var(--lm-r-m); cursor: pointer; }
+.lm-chapter-item + .lm-chapter-item { margin-top: var(--lm-s1); }
+.lm-chapter-item:hover, .lm-chapter-item:focus { background: rgba(255, 255, 255, 0.1); }
+.lm-chapter-item:focus { box-shadow: 0 0 0 2px var(--lm-accent); }
+.lm-chapter-still { flex: none; position: relative; width: 7rem; height: 3.9375rem; margin-right: var(--lm-s3); border-radius: var(--lm-r-s); overflow: hidden; background: rgba(255, 255, 255, 0.06); }
+.lm-chapter-still img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
+.lm-chapter-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.lm-chapter-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lm-chapter-text .lm-menu-detail { margin-left: 0; }
+.lm-chapter-item[data-current="true"] .lm-chapter-name { color: var(--lm-accent); }
+/* Subtitle timing, under the tracks: less, what it is now, more. */
+.lm-sub-timing { display: flex; align-items: center; margin-top: var(--lm-s4); padding: var(--lm-s3) 0 0 var(--lm-s4); border-top: 1px solid var(--lm-line); }
+.lm-sub-timing-name { flex: 1 1 auto; }
+.lm-sub-timing-now { min-width: 6.5rem; text-align: center; font-variant-numeric: tabular-nums; }
+.lm-menu-track { flex: 1 1 auto; min-width: 0; }
+.lm-menu-lang { display: block; }
+.lm-menu-track .lm-menu-detail { display: block; margin: 0.1rem 0 0; }
+.lm-menu-detail { color: var(--lm-text-3); font-size: var(--lm-t-small); margin-left: var(--lm-s3); }
+/* Room for "Converted to AAC 5.1 · 640 kbps" on one line. */
+.lm-player-info { width: 24rem; }
+.lm-player-info dl { margin: 0 0 var(--lm-s4); }
+.lm-player-info > .lm-menu-item:not(:last-child) { margin-bottom: var(--lm-s3); }
+.lm-info-row { display: flex; justify-content: space-between; padding: var(--lm-s2) 0; border-bottom: 1px solid var(--lm-line); font-size: var(--lm-t-body); }
+.lm-info-row dt { color: var(--lm-text-3); }
+.lm-info-row dd { margin: 0 0 0 var(--lm-s4); text-align: right; }
+/* What becomes of a track. A conversion stands out: it's what one looks for. */
+.lm-info-how { display: block; margin-top: 0.125rem; color: var(--lm-text-2); font-size: var(--lm-t-small); }
+.lm-info-how[data-converted="true"] { color: var(--lm-accent); }
+/* The live numbers, kept on the picture. */
+.lm-player-stats {
+  position: absolute; top: var(--lm-safe-y); right: var(--lm-safe-x); z-index: 2;
+  width: 21rem; margin: 0; padding: var(--lm-s2) var(--lm-s4);
+  border-radius: var(--lm-r-m); background: rgba(0, 0, 0, 0.72);
+  pointer-events: none; font-variant-numeric: tabular-nums;
+}
+.lm-player-stats .lm-info-row { font-size: var(--lm-t-small); }
+.lm-player-stats .lm-info-row:last-child { border-bottom: 0; }
+/* Entries that open another menu, under the tracks. */
+.lm-menu-more { margin-top: var(--lm-s4); padding-top: var(--lm-s3); border-top: 1px solid var(--lm-line); }
+.lm-find-note { margin: var(--lm-s4); color: var(--lm-text-2); }
+.lm-player-find .lm-find-result { display: block; }
+/* Release names have no spaces, and their end is what tells them apart. */
+.lm-player-find { width: 27rem; }
+.lm-find-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; word-break: break-all; line-height: 1.3; }
+.lm-find-result .lm-menu-detail { display: block; margin: var(--lm-s1) 0 0; }
+.lm-info-why { color: var(--lm-text-2); font-size: var(--lm-t-body); margin: var(--lm-s3) 0 var(--lm-s2); }
+.lm-reasons { margin: 0 0 var(--lm-s4); padding-left: 1.1em; color: var(--lm-text-2); font-size: var(--lm-t-body); }
+.lm-reasons li + li { margin-top: var(--lm-s1); }
+
+/* Skip and up-next sit just above the control bar (its measured height is
+   --lm-bar-h) and stay there when the controls hide: moving the pointer brings
+   the controls back, and a button that then jumped out from under it made the
+   click land on whatever took its place. */
+.lm-skip { position: absolute; right: var(--lm-safe-x); bottom: calc(var(--lm-safe-y) + var(--lm-bar-h, 8rem) + var(--lm-s3)); z-index: 2; }
+.lm-upnext {
+  position: absolute; right: var(--lm-safe-x); bottom: calc(var(--lm-safe-y) + var(--lm-bar-h, 8rem) + var(--lm-s3));
+  width: 19rem; padding: var(--lm-s4) var(--lm-s5);
+  z-index: 2;
+  animation: lm-panel-in var(--lm-d-med) var(--lm-ease-move);
+}
+/* 16:9 still of the next episode (padding box: no aspect-ratio on Chromium 68). */
+.lm-upnext-still {
+  position: relative; padding-top: 56.25%; margin-bottom: var(--lm-s3);
+  border-radius: var(--lm-r-m); overflow: hidden; background: rgba(255, 255, 255, 0.06);
+}
+.lm-upnext-still img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
+.lm-upnext-kicker { margin: 0; color: var(--lm-accent); font-size: var(--lm-t-small); font-weight: 650; }
+.lm-upnext-title { margin: var(--lm-s1) 0; font-size: var(--lm-t-head); font-weight: 600; }
+.lm-upnext-time { margin: 0; color: var(--lm-text-2); font-size: var(--lm-t-body); font-variant-numeric: tabular-nums; }
+
+.lm-player-status {
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  pointer-events: none; z-index: 3;
+}
+.lm-player-status > * { pointer-events: auto; }
+.lm-player-status p { color: var(--lm-text-2); }
+.lm-player-status .lm-form { max-width: 30rem; }
+.lm-spinner {
+  width: 2.5rem; height: 2.5rem; border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.18); border-top-color: var(--lm-accent);
+  animation: lm-spin 0.9s linear infinite;
+}
+@keyframes lm-spin { to { transform: rotate(360deg); } }
+[data-motion="off"] .lm-spinner { animation: none; }
+
+/* Subtitles drawn by Lumara. They sit above the bar while it's showing. */
+.lm-subs {
+  position: absolute; left: 8%; right: 8%; bottom: var(--lm-sub-bottom, 7vh);
+  text-align: center; pointer-events: none; z-index: 1;
+  transition: transform var(--lm-d-med) var(--lm-ease-move);
+}
+/* Lifted to clear the control bar: the subtitles' 7% bottom offset is
+   swapped for the bar's measured height (--lm-bar-h) plus a gap. The player
+   fills the viewport, so 7% of it is 7vh. */
+.lm-subs[data-raised="true"] { transform: translateY(calc(var(--lm-sub-bottom, 7vh) - var(--lm-safe-y) - var(--lm-bar-h, 8rem) - var(--lm-s4))); }
+/* Picture subtitles make the same move. Their canvas covers the whole video,
+   so it goes up as one. */
+.lm-player canvas { transition: transform var(--lm-d-med) var(--lm-ease-move); }
+.lm-player[data-raised="true"] canvas { transform: translateY(calc(7vh - var(--lm-safe-y) - var(--lm-bar-h, 8rem) - var(--lm-s4))); }
+/* Over an HDR picture (playback.subtitle_hdr_brightness). The canvas is the
+   one libpgs draws picture subtitles on. */
+.lm-player[data-sub-dim="true"] .lm-subs,
+.lm-player[data-sub-dim="true"] .lm-ass,
+.lm-player[data-sub-dim="true"] canvas { filter: brightness(var(--lm-sub-light, 100%)); }
+.lm-sub-cue + .lm-sub-cue { margin-top: var(--lm-s2); }
+.lm-sub-line { display: block; line-height: 1.3; }
+/* A second language, a little smaller so the first stays the one to read. */
+.lm-sub-second { font-size: 0.8em; margin-bottom: var(--lm-s2); }
+.lm-subs-top { top: var(--lm-safe-y); bottom: auto; }
+/* Out from under the title while the controls show. */
+.lm-subs-top[data-raised="true"], [data-form="touch"] .lm-subs-top[data-raised="true"] { transform: translateY(5.5rem); }
+.lm-sub-line span { color: #fff; font-weight: 600; }
+.lm-sub-i { font-style: italic; }
+.lm-subs[data-size="small"] { font-size: 1.15rem; }
+.lm-subs[data-size="medium"] { font-size: 1.5rem; }
+.lm-subs[data-size="large"] { font-size: 1.9rem; }
+.lm-subs[data-size="xlarge"] { font-size: 2.4rem; }
+.lm-subs[data-bg="shadow"] .lm-sub-line span { text-shadow: 0 0 0.25em #000, 0 0.05em 0.15em #000, 0 0 0.6em rgba(0, 0, 0, 0.6); }
+/* Font and color choices (playback.subtitle_font / _color). Generic families
+   only, so every TV and phone has a match. */
+.lm-subs[data-font="serif"] .lm-sub-line span { font-family: Georgia, "Times New Roman", serif; font-weight: 500; }
+.lm-subs[data-font="mono"] .lm-sub-line span { font-family: "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace; font-weight: 500; }
+.lm-subs[data-color="yellow"] .lm-sub-line span { color: #ffe14d; }
+.lm-subs[data-color="cyan"] .lm-sub-line span { color: #7fe9ff; }
+.lm-subs[data-color="green"] .lm-sub-line span { color: #a6f57d; }
+/* Settings preview: the same classes in a fixed tile over a dark scene. */
+.lm-sub-preview {
+  position: relative; height: 7rem; margin: var(--lm-s2) var(--lm-s4) var(--lm-s4);
+  border-radius: var(--lm-r-m); overflow: hidden;
+  background: linear-gradient(160deg, #3a4a5c 0%, #1b222b 55%, #0c0f13 100%);
+}
+.lm-subs-preview { position: absolute; left: 4%; right: 4%; bottom: 18%; }
+.lm-subs[data-bg="box"] .lm-sub-line span { background: rgba(0, 0, 0, 0.72); padding: 0.05em 0.35em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+
+/* ---------------------------------------------------------------- Shortcut list */
+.lm-shortcuts-scrim {
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 50;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+}
+.lm-shortcuts { width: 26rem; max-width: 90vw; padding: var(--lm-s5) var(--lm-s6); animation: lm-panel-in var(--lm-d-med) var(--lm-ease-move); }
+.lm-shortcuts h2 { margin: 0 0 var(--lm-s3); font-size: var(--lm-t-title); font-weight: 650; }
+.lm-shortcuts h3 { margin: var(--lm-s4) 0 var(--lm-s1); font-size: var(--lm-t-small); font-weight: 650; color: var(--lm-text-2); }
+.lm-shortcuts dl { margin: 0; }
+.lm-shortcuts kbd {
+  display: inline-block; min-width: 1.5em; padding: 0.1em 0.45em;
+  border: 1px solid var(--lm-line); border-radius: var(--lm-r-s);
+  font: inherit; font-size: var(--lm-t-small); text-align: center; white-space: pre;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+/* Brief note for keyboard actions (speed, track changes). */
+.lm-player-toast {
+  /* Centered without a transform: half a pixel of shift blurs the letters. */
+  position: absolute; top: 18%; left: 0; right: 0; z-index: 4;
+  width: -webkit-fit-content; width: fit-content; margin: 0 auto;
+  padding: var(--lm-s2) var(--lm-s4);
+  border-radius: var(--lm-r-pill);
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff; font-size: var(--lm-t-body); font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  animation: lm-fade-in var(--lm-d-fast) var(--lm-ease-move);
+}
+
+/* The root takes focus only so keys reach the app; never outline it. */
+.lm-root:focus { outline: none; }
+
+/* Styled (ASS/SSA) subtitles. The renderer places each box with inline
+   styles over the picture's rectangle; these rules only set up the layers.
+   Bottom dialogue moves above the controls like plain subtitles do. */
+.lm-ass-area {
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0;
+  pointer-events: none; z-index: 1; overflow: hidden;
+}
+.lm-ass { position: absolute; z-index: 0; font-kerning: normal; }
+.lm-ass-box { position: absolute; }
+.lm-ass-clip { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+.lm-ass-line { display: block; }
+.lm-ass-box[data-bottom="true"] { transition: transform var(--lm-d-med) var(--lm-ease-move); }
+.lm-ass[data-raised="true"] .lm-ass-box[data-bottom="true"] { transform: translateY(calc(-1 * var(--lm-bar-h, 8rem))); }
+
+/* Format badges on details (4K, Dolby Vision, HEVC, Dolby Atmos 7.1). */
+.lm-badges { display: flex; flex-wrap: wrap; margin: var(--lm-s2) 0 0; }
+.lm-badge {
+  margin: 0 var(--lm-s2) var(--lm-s2) 0;
+  padding: 0.1em 0.55em;
+  border: 1px solid var(--lm-line); border-radius: var(--lm-r-s);
+  font-size: var(--lm-t-small); color: var(--lm-text-2);
+  white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+
+/* Library paging: an invisible marker drawn 60% of a screen above the end
+   of the grid (relative offset, so it never moves the layout) asks for the
+   next page early; a status line says what's loading. */
+.lm-grid-end { position: relative; top: -60vh; height: 1px; pointer-events: none; }
+.lm-grid-more {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 3rem; padding: var(--lm-s4) 0;
+  color: var(--lm-text-3); font-size: var(--lm-t-small);
+}
+.lm-grid-more > * + * { margin-left: var(--lm-s3); }
+.lm-spinner-small { width: 1.25rem; height: 1.25rem; border-width: 2px; }
+
+/* Row arrows (mouse only): round glass buttons over the row's ends, shown
+   while the row is hovered. Centred on the artwork, not the titles below. */
+.lm-row-body { position: relative; }
+.lm-row-arrow {
+  position: absolute; top: 40%; z-index: 3;
+  width: 2.75rem; height: 2.75rem; margin-top: -1.375rem;
+  display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--lm-line); border-radius: var(--lm-r-pill);
+  background: rgba(var(--lm-surface-rgb), 0.82);
+  color: var(--lm-text); font-size: 1.25rem; cursor: pointer;
+  box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.35);
+  opacity: 0; transition: opacity var(--lm-d-fast) var(--lm-ease-focus), background var(--lm-d-fast) var(--lm-ease-focus);
+}
+.lm-row-arrow-left { left: calc(-1 * var(--lm-s3)); }
+.lm-row-arrow-right { right: calc(-1 * var(--lm-s3)); }
+.lm-row:hover .lm-row-arrow { opacity: 1; }
+.lm-row-arrow:hover { background: rgba(var(--lm-accent-rgb), 0.9); color: #111; }
+[data-tier="a"] .lm-row-arrow { -webkit-backdrop-filter: blur(var(--lm-blur)); backdrop-filter: blur(var(--lm-blur)); }
+
+/* Spotlight slides: each slide's art is a layer that crossfades (only
+   opacity animates). Text rises in per title; the button stays put. */
+/* The new picture fades in on top of the old one, which stays solid until it's
+   covered: fading both at once lets the page show through halfway. There are
+   three layers at most, and `will-change` has the invisible one drawn ahead of
+   time, so the fade starts without a pause. */
+.lm-hero-layer {
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 0;
+  opacity: 0; will-change: opacity;
+}
+.lm-hero-layer[data-state="out"] { opacity: 1; z-index: 1; }
+.lm-hero-layer[data-state="active"] { opacity: 1; z-index: 2; transition: opacity 900ms var(--lm-ease-move); }
+/* The texts share one spot, lined up at the bottom, just above the button. The
+   old one leaves first, then the new one rises in. */
+.lm-hero-texts { position: relative; animation: lm-hero-in 700ms var(--lm-ease-move) both; }
+.lm-hero-text { position: absolute; left: 0; bottom: 0; width: 100%; opacity: 0; transform: translateY(0.5rem); pointer-events: none; will-change: opacity, transform; }
+.lm-hero-text[data-state="out"] { transform: none; transition: opacity 300ms linear; }
+.lm-hero-text[data-state="active"] {
+  position: relative; opacity: 1; transform: none; pointer-events: auto;
+  transition: opacity 550ms linear 300ms, transform 600ms var(--lm-ease-move) 300ms;
+}
+/* A fixed box: the text below doesn't move when a logo arrives. */
+.lm-hero-text .lm-logo { width: 20rem; max-width: 100%; height: 6rem; }
+@keyframes lm-hero-in { from { opacity: 0; transform: translateY(0.75rem); } }
+
+/* Where you are in the spotlight: a pill for the current title that fills
+   up until the next one, and a dot for each of the others. */
+.lm-hero-dots {
+  position: absolute; right: var(--lm-safe-x); bottom: var(--lm-s6); z-index: 1;
+  display: flex; align-items: center;
+}
+.lm-hero-dot, .lm-hero-pill { margin-left: 0.5rem; height: 0.5rem; border-radius: var(--lm-r-pill); }
+.lm-hero-dot {
+  width: 0.5rem; padding: 0; border: 0; cursor: pointer;
+  background: var(--lm-text-3);
+  transition: background var(--lm-d-fast) var(--lm-ease-focus), transform var(--lm-d-fast) var(--lm-ease-focus);
+}
+.lm-hero-dot:hover { background: var(--lm-text); transform: scale(1.3); }
+.lm-hero-pill {
+  position: relative; width: 2.25rem; overflow: hidden;
+  background: var(--lm-line); box-shadow: inset 0 0 0 1px var(--lm-text-3);
+  transform-origin: left center;
+  animation: lm-pill-in 400ms var(--lm-ease-move) both;
+}
+@keyframes lm-pill-in { from { transform: scaleX(0.25); } }
+.lm-hero-fill {
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0;
+  background: var(--lm-accent);
+  transform-origin: left center; transform: scaleX(0);
+  animation-name: lm-hero-progress; animation-timing-function: linear; animation-fill-mode: forwards;
+}
+@keyframes lm-hero-progress { to { transform: scaleX(1); } }
+.lm-hero-dots[data-paused="true"] .lm-hero-fill { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .lm-hero-layer[data-state="active"], .lm-hero-text[data-state="out"], .lm-hero-text[data-state="active"] { transition: none; }
+  .lm-hero-texts, .lm-hero-pill { animation: none; }
+}
+[data-form="touch"] .lm-hero-dots { right: var(--lm-s4); bottom: var(--lm-s4); }
+
+/* Poster tags: quality, HDR and rating in the top-left corner. Small dark
+   chips so they read over any artwork without competing with it. */
+.lm-card-tags {
+  position: absolute; top: var(--lm-s2); left: var(--lm-s2); right: 2rem;
+  display: flex; flex-wrap: wrap; pointer-events: none;
+}
+.lm-card-tag {
+  margin: 0 0.25rem 0.25rem 0;
+  padding: 0.05rem 0.35rem;
+  border-radius: var(--lm-r-s);
+  background: rgba(10, 11, 14, 0.72);
+  color: #f4f2ee;
+  font-size: 0.62rem; font-weight: 650; letter-spacing: 0.02em;
+  line-height: 1.35; white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+/* Picture quality: the tag people look for, in the accent color. */
+.lm-card-tag[data-quality="true"] {
+  background: var(--lm-accent); color: #16130d; font-weight: 700;
+  box-shadow: 0 0 0 1px rgba(10, 11, 14, 0.35), 0 1px 0.3rem rgba(10, 11, 14, 0.5);
+}
+.lm-card-compact .lm-card-tag { font-size: 0.55rem; padding: 0 0.25rem; }
+[data-form="tv"] .lm-card-tag, [data-form="tv"] .lm-card-compact .lm-card-tag { font-size: 0.75rem; }
+/* Bottom corner: above the progress bar, growing upwards when they wrap. */
+.lm-card-tags[data-pos="bottom"] { top: auto; bottom: calc(var(--lm-s2) + 0.45rem); flex-wrap: wrap-reverse; }
+
+/* Pause screen: after a few seconds paused, the controls give way to what
+   you're watching. The picture is dimmed from the left so the text reads,
+   and nothing in it is interactive (any input brings the controls back). */
+.lm-pause-screen {
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 2;
+  display: flex; align-items: flex-end;
+  padding: var(--lm-safe-y) var(--lm-safe-x) calc(var(--lm-safe-y) + var(--lm-s6));
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.78) 0%, rgba(0, 0, 0, 0.45) 45%, rgba(0, 0, 0, 0.1) 75%),
+    linear-gradient(0deg, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0) 50%);
+  pointer-events: none;
+  animation: lm-fade-in 600ms var(--lm-ease-move) both;
+}
+.lm-pause-body { max-width: 34rem; color: #f4f2ee; animation: lm-hero-in 700ms var(--lm-ease-move) both; }
+.lm-pause-kicker { margin: 0 0 var(--lm-s3); color: var(--lm-accent); font-size: var(--lm-t-body); font-weight: 650; }
+.lm-pause-logo { display: block; max-width: 22rem; max-height: 7rem; margin-bottom: var(--lm-s4); object-fit: contain; object-position: left bottom; }
+.lm-pause-title { margin: 0 0 var(--lm-s3); font-size: var(--lm-t-display); font-weight: 650; line-height: 1.05; }
+.lm-pause-sub { margin: 0 0 var(--lm-s2); font-size: var(--lm-t-head); font-weight: 600; }
+.lm-pause-screen .lm-meta { color: rgba(244, 242, 238, 0.75); }
+.lm-pause-overview { margin: 0 0 var(--lm-s4); color: rgba(244, 242, 238, 0.82); font-size: var(--lm-t-body); line-height: 1.5; }
+.lm-clamp-4 { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+/* A clamped display title: its tight 1.05 line height would let the clamp's
+   hidden overflow cut the last line's descenders (g, y, p). */
+.lm-spotlight-title.lm-clamp-3 { line-height: 1.12; padding-bottom: 0.08em; }
+.lm-pause-facts { display: flex; flex-wrap: wrap; align-items: baseline; color: rgba(244, 242, 238, 0.7); font-size: var(--lm-t-small); font-variant-numeric: tabular-nums; }
+.lm-pause-facts > * + * { margin-left: var(--lm-s4); }
+.lm-pause-ends { color: #f4f2ee; font-weight: 600; }
+[data-motion="off"] .lm-pause-screen, [data-motion="off"] .lm-pause-body { animation: none; }
+@media (prefers-reduced-motion: reduce) { .lm-pause-screen, .lm-pause-body { animation: none; } }
+
+/* Details: facts line and links to public databases (pointer devices). */
+/* Pulled up under the overview/genres; right after the badges it sits normally. */
+.lm-facts { margin: calc(-1 * var(--lm-s3)) 0 var(--lm-s4); color: var(--lm-text-3); font-size: var(--lm-t-small); font-variant-numeric: tabular-nums; }
+.lm-links { display: flex; flex-wrap: wrap; margin: 0 0 var(--lm-s5); }
+.lm-link {
+  margin: 0 var(--lm-s2) var(--lm-s2) 0; padding: 0.2em 0.7em;
+  border: 1px solid var(--lm-line); border-radius: var(--lm-r-pill);
+  color: var(--lm-text-2); font-size: var(--lm-t-small); text-decoration: none;
+  transition: border-color var(--lm-d-fast) var(--lm-ease-focus), color var(--lm-d-fast) var(--lm-ease-focus);
+}
+.lm-link:hover, .lm-link:focus { border-color: var(--lm-accent); color: var(--lm-text); outline: none; }
+/* Subtitles step aside while the pause screen is up (they'd sit on its text). */
+.lm-player[data-pause-screen="true"] .lm-subs,
+.lm-player[data-pause-screen="true"] .lm-ass-area { opacity: 0; }
+.lm-player[data-pause-screen="true"] canvas { opacity: 0; }
+
+/* Details: sections below the banner (bookmarks, reviews). Flex `gap` isn't
+   in Chromium 68, so spacing is margins throughout. */
+.lm-detail-section { margin-bottom: var(--lm-s6); max-width: 46rem; }
+.lm-hint { margin: var(--lm-s3) 0 0; color: var(--lm-text-3); font-size: var(--lm-t-small); }
+.lm-discover > .lm-hint { margin: 0 0 var(--lm-s5); }
+
+/* Bookmark chips: the time (and note) plays from there; the cross removes. */
+.lm-chips { display: flex; flex-wrap: wrap; }
+.lm-chip-pair { display: flex; align-items: center; margin: 0 var(--lm-s3) var(--lm-s3) 0; }
+.lm-chip {
+  display: flex; align-items: center;
+  padding: var(--lm-s2) var(--lm-s4);
+  border: 1px solid var(--lm-line); border-radius: var(--lm-r-pill);
+  background: rgba(var(--lm-surface-rgb), 0.6);
+  font-size: var(--lm-t-body); cursor: pointer;
+}
+.lm-chip .lm-icon { width: 1em; height: 1em; margin-right: var(--lm-s2); color: var(--lm-accent); }
+.lm-chip-time { font-variant-numeric: tabular-nums; font-weight: 600; }
+.lm-chip-label { margin-left: var(--lm-s2); color: var(--lm-text-2); max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lm-chip-remove {
+  display: flex; align-items: center; justify-content: center;
+  width: 2.25rem; height: 2.25rem; margin-left: var(--lm-s1);
+  border-radius: 50%; color: var(--lm-text-3); cursor: pointer;
+}
+.lm-chip-remove .lm-icon { width: 1rem; height: 1rem; }
+.lm-chip-remove:focus, .lm-chip-remove:hover { color: var(--lm-text); background: rgba(var(--lm-surface-rgb), 0.8); }
+
+/* Reviews. */
+.lm-reviews .lm-form-actions { margin-top: var(--lm-s3); margin-bottom: var(--lm-s4); }
+.lm-review-editor { margin: var(--lm-s3) 0 var(--lm-s4); }
+.lm-rating-picker { display: flex; flex-wrap: wrap; margin-bottom: var(--lm-s4); }
+.lm-rating-pick {
+  display: flex; align-items: center; justify-content: center;
+  width: 2.75rem; height: 2.75rem; margin: 0 var(--lm-s2) var(--lm-s2) 0;
+  border: 1px solid var(--lm-line); border-radius: 50%;
+  font-size: var(--lm-t-body); font-weight: 600; font-variant-numeric: tabular-nums;
+  color: var(--lm-text-2); cursor: pointer;
+}
+.lm-rating-pick[data-current="true"] { background: var(--lm-accent); border-color: transparent; color: #16130d; }
+.lm-review { padding: var(--lm-s4) 0; border-top: 1px solid var(--lm-line); }
+.lm-review-head { display: flex; flex-wrap: wrap; align-items: baseline; margin-bottom: var(--lm-s2); }
+.lm-review-head > * { margin-right: var(--lm-s3); }
+.lm-review-name { font-weight: 600; }
+.lm-review-score { color: var(--lm-accent); font-weight: 600; font-variant-numeric: tabular-nums; }
+.lm-review-date { color: var(--lm-text-3); font-size: var(--lm-t-small); }
+.lm-review-text { margin: 0; color: var(--lm-text-2); font-size: var(--lm-t-body); white-space: pre-line; overflow-wrap: break-word; }
+
+/* Settings: Companion lists (hidden titles, Spoiler Guard). */
+.lm-title-list { margin: var(--lm-s5) var(--lm-s3) var(--lm-s3); padding-top: var(--lm-s4); border-top: 1px solid var(--lm-line); }
+.lm-title-list .lm-setting-label { display: block; margin: 0; }
+.lm-title-list .lm-setting-help { margin: var(--lm-s1) 0 var(--lm-s3); }
+.lm-title-list-row { display: flex; align-items: center; justify-content: space-between; padding: var(--lm-s2) 0; }
+.lm-title-list-name { flex: 1 1 auto; min-width: 0; margin-right: var(--lm-s4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Settings > Privacy: what the on-device taste engine has learned. Facet
+   names sit in a column beside their chips (above them on phones). Margins,
+   not flex gap: Chromium 68 has no gap for flexbox. */
+.lm-taste-facets { margin: var(--lm-s3) 0 0; }
+.lm-taste-facet { display: flex; align-items: baseline; padding: var(--lm-s1) 0; }
+.lm-taste-facet-name { flex: 0 0 11rem; margin: 0 var(--lm-s4) 0 0; color: var(--lm-text-3); font-size: var(--lm-t-small); }
+.lm-taste-chips { display: flex; flex-wrap: wrap; flex: 1 1 auto; min-width: 0; margin: 0; }
+.lm-taste-chip {
+  max-width: 100%; margin: 0 var(--lm-s2) var(--lm-s2) 0; padding: var(--lm-s1) var(--lm-s3);
+  border: 1px solid var(--lm-line); border-radius: var(--lm-r-pill);
+  color: var(--lm-text-2); font-size: var(--lm-t-small);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.lm-taste-chip-skip { color: var(--lm-text-3); border-style: dashed; }
+.lm-taste-history-detail { display: block; margin-top: var(--lm-s1); color: var(--lm-text-3); font-size: var(--lm-t-small); overflow: hidden; text-overflow: ellipsis; }
+.lm-taste-erase { text-align: right; }
+[data-form="touch"] .lm-taste-facet { display: block; }
+[data-form="touch"] .lm-taste-facet-name { display: block; margin: 0 0 var(--lm-s1); }
+
+/* Bookmark marks on the scrub track (under the thumb). White with a dark
+   edge so they show on both the played (accent) and unplayed parts. */
+.lm-scrub-mark {
+  position: absolute; top: 50%; width: 3px; height: 0.875rem; margin: -0.4375rem 0 0 -1.5px;
+  border-radius: 1.5px; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+.lm-spoiler-note { display: flex; flex-wrap: wrap; align-items: center; margin: var(--lm-s2) 0 var(--lm-s5); }
+.lm-spoiler-note .lm-hint { margin: 0 var(--lm-s3) 0 0; }
+.lm-spoiler-note .lm-link { margin: 0; cursor: pointer; }
+
+/* Server screen (admins). */
+.lm-admin { max-width: 52rem; }
+/* With its menu at the side. */
+.lm-admin-wide { max-width: 72rem; }
+.lm-admin-wide .lm-admin-panel { flex: 1 1 auto; min-width: 0; max-width: 52rem; }
+.lm-admin-wide .lm-admin-panel > :first-child,
+.lm-admin-wide .lm-admin-panel > :first-child > .lm-form-actions:first-child { margin-top: 0; }
+/* The lines' own padding is there for their highlight: moved out of the
+   column, so their text starts where the headings do. */
+.lm-admin-wide .lm-admin-panel .lm-setting { width: auto; margin-left: calc(-1 * var(--lm-s4)); margin-right: calc(-1 * var(--lm-s4)); }
+/* Up to sixteen pages: close enough together to see them all at once. */
+.lm-admin-wide .lm-section-link { padding-top: 0.55rem; padding-bottom: 0.55rem; }
+[data-form="tv"] .lm-admin-wide .lm-section-link { margin-bottom: 0; padding-top: 0.42rem; padding-bottom: 0.42rem; line-height: 1.4; }
+.lm-admin-compose { max-width: 34rem; margin-bottom: var(--lm-s4); }
+.lm-admin-list { margin-top: var(--lm-s4); }
+.lm-admin-card { padding: var(--lm-s4) 0; border-top: 1px solid var(--lm-line); }
+.lm-admin-card .lm-form-actions { margin-top: var(--lm-s3); }
+.lm-admin-card-head { display: flex; flex-wrap: wrap; align-items: baseline; }
+.lm-admin-card-head > * { margin-right: var(--lm-s3); }
+.lm-admin-title { margin: var(--lm-s2) 0; font-size: var(--lm-t-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The title's own margin would otherwise cancel the row's spacing, leaving
+   the status pills touching it. */
+.lm-admin-card-head > .lm-admin-title { margin-right: var(--lm-s3); }
+/* The card progress bar is absolutely placed over artwork; here it sits in flow. */
+.lm-admin-progress { position: relative; left: auto; right: auto; bottom: auto; max-width: 28rem; background: rgba(var(--lm-surface-rgb), 0.9); }
+.lm-admin-status { display: flex; flex-wrap: wrap; margin: var(--lm-s2) 0 0; color: var(--lm-text-2); font-size: var(--lm-t-small); font-variant-numeric: tabular-nums; }
+.lm-admin-status > * { margin-right: var(--lm-s4); }
+.lm-admin-converting { color: var(--lm-accent); }
+/* Server > Defaults: one line per default, name and value left, Remove right. */
+.lm-admin-defaults-group { margin-top: var(--lm-s5); }
+.lm-admin-default { display: flex; align-items: center; justify-content: space-between; }
+.lm-admin-default-text { flex: 1 1 auto; min-width: 0; margin-right: var(--lm-s4); }
+.lm-admin-default-name { display: block; font-size: var(--lm-t-body); overflow-wrap: break-word; }
+.lm-admin-default-value { display: block; margin: var(--lm-s1) 0 0; overflow-wrap: break-word; }
+.lm-admin-default .lm-button { flex: 0 0 auto; }
+.lm-admin-default-swatch { display: inline-block; width: 0.9em; height: 0.9em; margin-left: 0; margin-right: var(--lm-s2); vertical-align: -0.1em; }
+/* Shared form controls (controls.rs) outside Settings. */
+/* A switch that can't change: label, switch and help dim; the note saying
+   why stays readable. */
+.lm-control-disabled { cursor: default; }
+.lm-control-disabled .lm-setting-line,
+.lm-control-disabled .lm-setting-help { opacity: 0.55; }
+.lm-control-disabled .lm-control-note { opacity: 1; color: var(--lm-text-2); }
+.lm-admin-chips { justify-content: flex-start; margin-top: var(--lm-s2); }
+.lm-admin-chips > * { margin: 0 var(--lm-s2) var(--lm-s2) 0; }
+.lm-tag-chip { display: inline-flex; align-items: center; }
+.lm-tag-x { display: inline-flex; width: 0.85em; height: 0.85em; margin-left: var(--lm-s2); opacity: 0.7; }
+.lm-tag-add { display: flex; align-items: flex-end; flex-wrap: wrap; margin-top: var(--lm-s2); }
+.lm-tag-add .lm-field { flex: 1 1 12rem; max-width: 22rem; margin: 0 var(--lm-s3) 0 0; }
+
+/* Server > Users, Devices, API keys. */
+.lm-admin-user { display: flex; align-items: center; }
+.lm-admin-user-avatar { flex: 0 0 auto; width: 2.75rem; height: 2.75rem; margin: 0 var(--lm-s4) 0 0; font-size: var(--lm-t-body); }
+.lm-admin-user-body { flex: 1 1 auto; min-width: 0; }
+.lm-admin-user .lm-button { flex: 0 0 auto; margin-left: var(--lm-s3); }
+.lm-admin-user .lm-admin-status { margin-top: var(--lm-s1); }
+.lm-admin-editor-head { align-items: center; margin-bottom: var(--lm-s3); }
+.lm-admin-editor-head .lm-admin-title { font-size: var(--lm-t-title); }
+.lm-admin-user-section { margin-top: var(--lm-s5); }
+.lm-admin-user-section > .lm-row-title { margin-bottom: var(--lm-s2); }
+.lm-admin-inline-form { display: flex; align-items: flex-end; flex-wrap: wrap; }
+.lm-admin-inline-form .lm-field { flex: 1 1 14rem; max-width: 24rem; margin: 0 var(--lm-s3) var(--lm-s3) 0; }
+.lm-admin-inline-form .lm-button { margin-bottom: var(--lm-s3); }
+.lm-admin-schedule-row { display: flex; align-items: center; justify-content: space-between; padding: var(--lm-s2) 0; border-top: 1px solid var(--lm-line); font-variant-numeric: tabular-nums; }
+.lm-admin-schedule-add { margin-bottom: var(--lm-s3); }
+/* Floats at the bottom of the screen while there's something to save. Fixed,
+   not sticky: it belongs at the bottom of the screen on short pages too. Sits
+   above the mini player when music plays; the editor leaves room for it. */
+.lm-admin-savebar {
+  position: fixed; z-index: 21;
+  left: var(--lm-safe-x); right: var(--lm-safe-x); bottom: var(--lm-s4);
+  max-width: 40rem; margin: 0 auto;
+  display: flex; align-items: center; flex-wrap: wrap;
+  padding: var(--lm-s3) var(--lm-s4);
+  border-radius: var(--lm-r-l);
+}
+[data-mini="on"] .lm-admin-savebar { bottom: calc(var(--lm-s4) + 5rem); }
+/* Phones: the words on one line, both buttons together under them. */
+[data-form="touch"] .lm-admin-savebar { justify-content: flex-end; }
+[data-form="touch"] .lm-admin-savebar-text { flex: 1 1 100%; margin: 0 0 var(--lm-s2); }
+.lm-admin-user-editor { padding-bottom: 6rem; }
+.lm-admin-savebar-text { flex: 1 1 auto; margin-right: var(--lm-s3); font-weight: 600; }
+.lm-admin-savebar .lm-button { margin-left: var(--lm-s2); }
+/* A problem that keeps Save off (a bad port) reads as an error, not a status. */
+.lm-admin-savebar-text[data-blocked="true"] { color: var(--lm-error); font-weight: 500; }
+
+/* Server > Libraries, Playback, Networking, Backups. */
+.lm-admin-lib { display: flex; align-items: center; }
+.lm-admin-card-actions { flex: 0 0 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; }
+.lm-admin-card-actions .lm-button { margin-left: var(--lm-s2); }
+[data-form="touch"] .lm-admin-lib { display: block; }
+[data-form="touch"] .lm-admin-card-actions { justify-content: flex-start; margin-top: var(--lm-s2); }
+[data-form="touch"] .lm-admin-card-actions .lm-button { margin: 0 var(--lm-s2) 0 0; }
+.lm-admin-folder-row { display: flex; align-items: center; justify-content: space-between; padding: var(--lm-s2) 0; border-top: 1px solid var(--lm-line); }
+.lm-admin-folder-row .lm-admin-path { flex: 1 1 auto; min-width: 0; margin-right: var(--lm-s3); font-size: var(--lm-t-small); }
+.lm-admin-folder-row .lm-button { flex: 0 0 auto; }
+.lm-folder-here { margin: 0 var(--lm-s2) var(--lm-s2); overflow-wrap: anywhere; }
+/* The listing scrolls inside the dialog so the buttons stay in view. */
+.lm-folder-list { max-height: 45vh; overflow-y: auto; margin: 0 calc(-1 * var(--lm-s3)) var(--lm-s3); padding: var(--lm-s1) var(--lm-s3); }
+.lm-dialog-list { margin: 0 var(--lm-s2) var(--lm-s4); padding-left: 1.25rem; color: var(--lm-text); font-size: var(--lm-t-body); }
+.lm-dialog-list li { margin-bottom: var(--lm-s2); }
+/* Number fields: the field and its unit on one line. */
+.lm-number-line { display: flex; align-items: flex-end; }
+.lm-number-line .lm-field { flex: 0 1 12rem; margin: 0; }
+.lm-number-unit { margin: 0 0 0.7rem var(--lm-s3); color: var(--lm-text-2); }
+/* Ordered provider lists: switch and name, then move up / move down. */
+.lm-ordered-row { display: flex; align-items: center; border-top: 1px solid var(--lm-line); }
+.lm-ordered-switch { flex: 1 1 auto; display: flex; align-items: center; min-width: 0; padding: var(--lm-s2) var(--lm-s2); border-radius: var(--lm-r-m); cursor: pointer; }
+.lm-ordered-switch:hover, .lm-ordered-switch:focus { background: rgba(var(--lm-accent-rgb), 0.12); }
+.lm-ordered-name { margin-left: var(--lm-s3); overflow-wrap: anywhere; }
+.lm-ordered-move { flex: 0 0 auto; margin-left: var(--lm-s1); color: var(--lm-text-2); }
+/* Light theme: the icon button's white hover wash would vanish. */
+.lm-ordered-move:hover, .lm-ordered-move:focus { background: rgba(var(--lm-accent-rgb), 0.14); }
+.lm-ordered-dim { opacity: 0.35; }
+.lm-admin-key-tail { font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
+.lm-admin-secret {
+  margin: var(--lm-s3) var(--lm-s2); padding: var(--lm-s3);
+  border: 1px solid var(--lm-line); border-radius: var(--lm-r-m);
+  font-family: ui-monospace, Consolas, monospace; font-size: var(--lm-t-small);
+  overflow-wrap: anywhere; word-break: break-all; -webkit-user-select: all; user-select: all;
+}
+.lm-activity-row { display: flex; align-items: flex-start; padding: var(--lm-s3) 0; border-top: 1px solid var(--lm-line); }
+.lm-activity-when { flex: 0 0 7rem; color: var(--lm-text-3); font-size: var(--lm-t-small); font-variant-numeric: tabular-nums; padding-top: 0.1em; }
+.lm-activity-body { flex: 1 1 auto; min-width: 0; }
+.lm-activity-name { margin: 0; font-size: var(--lm-t-body); overflow-wrap: break-word; }
+.lm-activity-detail { margin: var(--lm-s1) 0 0; color: var(--lm-text-3); font-size: var(--lm-t-small); overflow-wrap: break-word; }
+.lm-activity-row[data-severity="warning"] .lm-activity-name::before,
+.lm-activity-row[data-severity="error"] .lm-activity-name::before {
+  content: ""; display: inline-block; width: 0.5em; height: 0.5em; margin-right: 0.5em; border-radius: 50%;
+  vertical-align: 0.1em; background: #e0a43a;
+}
+.lm-activity-row[data-severity="error"] .lm-activity-name::before { background: #e5534b; }
+[data-form="touch"] .lm-activity-when { flex-basis: 5.5rem; }
+
+/* Single-line text that may be long (server and user names): shrink inside
+   flex rows and end in an ellipsis instead of running off the edge. */
+.lm-ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+
+/* Maintenance notice: a slim, quiet bar above the screen's content. */
+.lm-notice {
+  display: flex; align-items: center;
+  margin: 0 0 var(--lm-s4); padding: var(--lm-s2) var(--lm-s2) var(--lm-s2) var(--lm-s4);
+  border: 1px solid var(--lm-line); border-left: 3px solid var(--lm-accent);
+  border-radius: var(--lm-r-s); background: rgba(var(--lm-surface-rgb), 0.7);
+  color: var(--lm-text); font-size: var(--lm-t-small);
+}
+.lm-notice-icon { flex: 0 0 auto; display: flex; margin-right: var(--lm-s3); color: var(--lm-accent); }
+.lm-notice-icon .lm-icon { width: 1.1rem; height: 1.1rem; }
+.lm-notice-text { flex: 1 1 auto; min-width: 0; overflow-wrap: break-word; }
+.lm-notice .lm-chip-remove { flex: 0 0 auto; }
+.lm-notice-inline { display: block; padding: var(--lm-s2) var(--lm-s3); }
+.lm-locked { margin-top: var(--lm-s6); }
+/* Connection trouble (crate::fault): the banner's one action, and the
+   loading line's "still waiting" and "try again". */
+.lm-notice-action {
+  flex: 0 0 auto; margin-left: var(--lm-s3); padding: var(--lm-s1) var(--lm-s3);
+  border-radius: var(--lm-r-s); color: var(--lm-accent); font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.lm-notice-action:hover, .lm-notice-action:focus { background: rgba(var(--lm-surface-rgb), 0.8); color: var(--lm-text); }
+.lm-loading-slow { display: block; margin-top: var(--lm-s1); font-size: var(--lm-t-small); }
+.lm-loading .lm-form-actions { margin-top: var(--lm-s3); }
+/* The player's failure card: solid enough to read over any picture, and the
+   stream facts inline (not the floating info panel). */
+.lm-player-problem { max-width: 34rem; background: rgba(var(--lm-bg-rgb), 0.92); }
+.lm-player-problem h2 { margin: 0 0 var(--lm-s3); }
+.lm-player-problem-info { margin: var(--lm-s3) 0; max-height: 40vh; overflow-y: auto; }
+
+/* Branding on the sign-in screens, and round profile pictures. */
+/* Sign-in banner: fills the screen behind the form; the shade keeps text readable in every theme. */
+/* z-index -1: behind everything in .lm-layer (its own stacking context: top bar, form), above the app backdrop. */
+.lm-signin-banner { position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+.lm-signin-banner img { width: 100%; height: 100%; object-fit: cover; object-position: center; }
+.lm-signin-banner::after { content: ""; position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: linear-gradient(180deg, rgba(var(--lm-bg-rgb), 0.35) 0%, rgba(var(--lm-bg-rgb), 0.8) 100%); }
+.lm-server-logo { display: block; max-height: 3.5rem; max-width: 14rem; margin: 0 auto var(--lm-s4); object-fit: contain; }
+.lm-user-avatar {
+  display: flex; align-items: center; justify-content: center;
+  width: 4rem; height: 4rem; margin-bottom: var(--lm-s2);
+  border-radius: 50%; object-fit: cover; background: rgba(var(--lm-surface-rgb), 0.9);
+}
+.lm-user-initial { font-size: var(--lm-t-head); font-weight: 600; color: var(--lm-accent); }
+
+/* ---------------------------------------------------------------- Entry
+   Choosing a server, a person and how to sign in (screens::entry, signin).
+   One column down the middle: logo, the step, quiet links. The logo and the
+   links are part of the page flow, so a short screen scrolls instead of
+   letting them run into the step. */
+.lm-layer-entry, [data-form="touch"] .lm-layer-entry { padding: 0; }
+.lm-entry {
+  display: flex; flex-direction: column; align-items: center;
+  min-height: 100vh;
+  padding: var(--lm-safe-y) var(--lm-safe-x);
+  text-align: center;
+}
+/* Phones: 100vh includes the browser's address bar; dvh is what's visible. */
+@supports (min-height: 100dvh) {
+  .lm-layer-entry, .lm-entry { min-height: 100dvh; }
+}
+/* z-index -1: above the app backdrop, below everything in .lm-layer. Drawn
+   exactly like the splash (cover), so nothing shifts when the splash goes. */
+.lm-entry-art { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: -1; pointer-events: none; opacity: 0.8; }
+.lm-entry-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* The art's corner shapes don't survive a tall, narrow screen. */
+@media (max-aspect-ratio: 1/1) { .lm-entry-art { display: none; } }
+.lm-entry-brand { flex: none; display: block; width: 2.974rem; height: 3.09rem; }
+.lm-entry-stage {
+  flex: 1 0 auto;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  width: 100%;
+  padding: var(--lm-s5) 0;
+}
+.lm-entry h1 { margin: 0 0 var(--lm-s2); max-width: 100%; font-size: 2rem; font-weight: 650; line-height: 1.15; letter-spacing: -0.01em; }
+/* A long name takes two lines at most. The padding keeps the tail of a "g"
+   inside the clipped box. */
+.lm-entry .lm-entry-title { padding-bottom: 0.15em; margin-bottom: calc(var(--lm-s2) - 0.15em); }
+.lm-entry-title { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; word-break: break-word; }
+.lm-entry-lead { margin: 0 0 var(--lm-s6); color: var(--lm-text-2); font-size: var(--lm-t-head); }
+.lm-entry-message { margin: calc(-1 * var(--lm-s4)) 0 var(--lm-s6); max-width: 34rem; color: var(--lm-text-2); }
+.lm-entry .lm-notice-inline { max-width: 34rem; margin: 0 0 var(--lm-s5); text-align: left; }
+.lm-entry-actions { display: flex; flex-wrap: wrap; justify-content: center; margin-top: var(--lm-s6); }
+.lm-entry-actions .lm-button { margin: 0 var(--lm-s2) var(--lm-s2); }
+/* As tall as the logo, so the step sits in the true middle of the screen. */
+.lm-entry-foot { flex: none; display: flex; align-items: flex-end; justify-content: center; min-height: 3.09rem; }
+.lm-entry-foot .lm-text-link { margin: 0 var(--lm-s4); }
+
+.lm-entry-servers { width: 30rem; max-width: 100%; margin-top: var(--lm-s5); }
+.lm-entry-server-row { display: flex; align-items: center; margin-bottom: var(--lm-s3); }
+.lm-entry-server {
+  flex: 1 1 auto; min-width: 0;
+  display: flex; align-items: center;
+  padding: var(--lm-s4) var(--lm-s5);
+  border: 1px solid var(--lm-line); border-radius: var(--lm-r-l);
+  background: rgba(var(--lm-surface-rgb), 0.72);
+  text-align: left; cursor: pointer;
+}
+.lm-entry-server .lm-icon { flex: none; margin-right: var(--lm-s4); font-size: 1.6rem; color: var(--lm-text-2); }
+.lm-entry-server-text { flex: 1 1 auto; min-width: 0; }
+.lm-entry-server-name { display: block; font-size: var(--lm-t-head); font-weight: 600; }
+.lm-entry-server-address { display: block; color: var(--lm-text-3); font-size: var(--lm-t-small); }
+.lm-entry-remove {
+  flex: none; display: flex; align-items: center; justify-content: center;
+  width: 2.75rem; height: 2.75rem; margin-left: var(--lm-s2);
+  border-radius: 50%; color: var(--lm-text-3); cursor: pointer;
+}
+.lm-entry-remove:hover, .lm-entry-remove:focus { color: var(--lm-text); }
+
+.lm-entry-people { display: flex; flex-wrap: wrap; justify-content: center; max-width: 60rem; }
+.lm-entry-person { width: 9rem; margin: 0 var(--lm-s3) var(--lm-s4); cursor: pointer; }
+/* The ring goes around the face, not around the name as well. */
+.lm-entry-person:focus { box-shadow: none; }
+.lm-entry-face {
+  display: flex; align-items: center; justify-content: center;
+  width: 7.5rem; height: 7.5rem; margin: 0 auto var(--lm-s3);
+  border-radius: 50%; object-fit: cover;
+  background: rgba(var(--lm-surface-rgb), 0.9);
+  transition: transform var(--lm-d-fast) var(--lm-ease-focus), box-shadow var(--lm-d-fast) var(--lm-ease-focus);
+}
+.lm-entry-person:focus .lm-entry-face { transform: scale(var(--lm-focus-scale)); box-shadow: var(--lm-focus-ring); }
+.lm-entry-face-initial { border: 1px solid var(--lm-line); color: var(--lm-accent); font-size: 2.6rem; font-weight: 600; }
+.lm-entry-face-add { border: 1px solid var(--lm-line); color: var(--lm-text-2); font-size: 2.6rem; }
+[data-theme="light"] .lm-entry-face-initial { color: var(--lm-text); }
+.lm-entry-person-name { display: block; color: var(--lm-text-2); font-size: 1rem; }
+.lm-entry-person:focus .lm-entry-person-name, .lm-entry-person:hover .lm-entry-person-name { color: var(--lm-text); }
+.lm-entry-help { max-width: 34rem; font-size: var(--lm-t-body); }
+/* Choosing who's shown: someone hidden is faded, and says so. */
+.lm-entry-person-hidden .lm-entry-face, .lm-entry-person-hidden .lm-entry-person-name { opacity: 0.45; }
+.lm-entry-person-note { display: flex; align-items: center; justify-content: center; margin-top: var(--lm-s1); color: var(--lm-text-2); font-size: var(--lm-t-small); }
+.lm-entry-person-note svg { width: 1rem; height: 1rem; margin-right: var(--lm-s1); }
+.lm-entry-who .lm-entry-face { width: 5rem; height: 5rem; font-size: 1.8rem; }
+
+.lm-entry-form { width: 27rem; max-width: 100%; text-align: left; }
+.lm-entry-form .lm-field-hint { margin-bottom: 0; }
+.lm-entry-form .lm-form-actions { display: flex; flex-wrap: wrap; justify-content: center; }
+.lm-entry-form .lm-form-actions .lm-button { margin: 0 var(--lm-s2) var(--lm-s2); }
+/* Three buttons are wider than the fields on a TV: let the row reach past them
+   instead of dropping the last button onto its own line. */
+[data-form="tv"] .lm-entry-form .lm-form-actions { margin-left: -5rem; margin-right: -5rem; }
+.lm-entry .lm-signin-remember { width: 27rem; max-width: 100%; margin-top: var(--lm-s4); text-align: left; }
+
+.lm-entry-pair { max-width: 100%; display: flex; align-items: center; justify-content: center; text-align: left; }
+/* Always black on white with quiet space around it (part of the drawing),
+   whatever the theme: phone cameras need the contrast. */
+.lm-entry-qr { flex: none; width: 14rem; height: 14rem; margin-right: var(--lm-s7); border-radius: var(--lm-r-l); overflow: hidden; background: #fff; }
+.lm-entry-qr svg { display: block; width: 100%; height: 100%; fill: #000; }
+.lm-entry-code { width: 23rem; max-width: 100%; }
+.lm-entry-code h2 { margin: 0 0 var(--lm-s1); font-size: var(--lm-t-head); font-weight: 600; }
+.lm-entry-code p { margin: 0 0 var(--lm-s5); color: var(--lm-text-2); }
+.lm-entry-code .lm-qc-code { margin: 0 0 var(--lm-s2); font-size: 3rem; line-height: 1.1; letter-spacing: 0.12em; white-space: nowrap; }
+.lm-entry-code .lm-field-hint { margin: 0; color: var(--lm-text-3); }
+.lm-entry-code-alone { flex: 0 1 auto; min-width: 0; text-align: center; }
+.lm-entry-wait { margin: var(--lm-s5) 0 0; color: var(--lm-text-3); font-size: var(--lm-t-small); }
+
+/* Phones: three faces a row, buttons a thumb can hit. */
+[data-form="touch"] .lm-entry { padding: var(--lm-s5) var(--lm-s4); }
+[data-form="touch"] .lm-entry h1 { font-size: 1.6rem; }
+[data-form="touch"] .lm-entry-person { width: 6.5rem; margin: 0 var(--lm-s1) var(--lm-s4); }
+[data-form="touch"] .lm-entry-person .lm-entry-face { width: 5.5rem; height: 5.5rem; font-size: 2rem; }
+/* "Sign in" gets its own line, the other two share the next. */
+[data-form="touch"] .lm-entry-form .lm-form-actions .lm-button-primary { flex: 1 0 100%; margin: 0 0 var(--lm-s3); text-align: center; }
+[data-form="touch"] .lm-entry-code .lm-qc-code { font-size: 2.6rem; letter-spacing: 0.08em; }
+[data-form="touch"] .lm-entry-foot .lm-text-link { padding: var(--lm-s3) 0; }
+
+/* Ratings from several sources and where to watch (details). */
+/* About: what's known about a title, below its rows. Two columns of facts on
+   a wide screen, each with its label above it. */
+.lm-about-title { margin-bottom: var(--lm-s7); }
+.lm-about-title .lm-tagline { max-width: 44rem; font-size: var(--lm-t-head); }
+.lm-about-title .lm-genres { margin-bottom: var(--lm-s4); font-size: var(--lm-t-body); }
+.lm-about-list { display: flex; flex-wrap: wrap; margin: 0 calc(-1 * var(--lm-s5)) 0 0; max-width: 64rem; }
+.lm-about-fact { flex: 0 1 auto; min-width: 9rem; max-width: 30rem; margin: 0 var(--lm-s6) var(--lm-s4) 0; }
+.lm-about-fact dt { margin-bottom: var(--lm-s1); color: var(--lm-text-3); font-size: var(--lm-t-small); }
+.lm-about-fact dd { margin: 0; color: var(--lm-text); font-size: var(--lm-t-body); line-height: 1.4; }
+.lm-about-stop { display: block; padding: var(--lm-s3) var(--lm-s3) 0; margin: 0 calc(-1 * var(--lm-s3)); border-radius: var(--lm-r-m); }
+.lm-ratings { display: flex; flex-wrap: wrap; margin: 0; }
+.lm-rating { margin: 0 var(--lm-s4) 0 0; white-space: nowrap; }
+.lm-rating-source { color: var(--lm-text-3); margin-right: 0.35em; }
+.lm-rating-value { color: var(--lm-text); font-weight: 600; font-variant-numeric: tabular-nums; }
+/* The details hero normally pulls up under the top bar; with a notice above
+   it, it starts below the notice instead of sliding over it. */
+.lm-notice { position: relative; z-index: 2; }
+.lm-notice + .lm-details { margin-top: 0; }
+.lm-title-list-scope { margin-left: var(--lm-s2); color: var(--lm-text-3); font-size: var(--lm-t-small); }
+
+/* Dialogs: a glass panel over a dim scrim. Centred on TVs and desktops, a
+   bottom sheet on phones. Only opacity/transform animate on open. */
+.lm-dialog-layer {
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 50;
+  display: flex; align-items: center; justify-content: center;
+}
+.lm-dialog-scrim {
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0;
+  background: rgba(4, 5, 7, 0.62);
+  animation: lm-fade-in var(--lm-d-med) var(--lm-ease-move) both;
+}
+.lm-dialog {
+  position: relative; width: 26rem; max-width: calc(100vw - 2rem); max-height: 82vh;
+  overflow-y: auto; padding: var(--lm-s4) var(--lm-s4) var(--lm-s3);
+  border-radius: var(--lm-r-l, 1rem);
+  animation: lm-dialog-in var(--lm-d-med) var(--lm-ease-move) both;
+}
+/* Without live blur, text behind the glass shows through sharp and mixes with
+   the dialog's own: nearly solid there. */
+[data-tier="b"] .lm-dialog, [data-tier="c"] .lm-dialog { background: rgba(var(--lm-surface-rgb), 0.97); }
+/* The scrim is dark, and light glass over it turns gray. */
+[data-theme="light"] .lm-dialog { background: rgba(var(--lm-surface-rgb), 0.95); }
+.lm-dialog-wide { width: 38rem; }
+/* A menu under what opened it (Dialog's `under`): the page stays in view. */
+.lm-dialog-layer-under .lm-dialog-scrim { background: rgba(4, 5, 7, 0.28); }
+.lm-dialog-under {
+  position: absolute; width: 17rem; max-height: 70vh; margin-top: var(--lm-s2); padding: var(--lm-s2);
+  transform-origin: 2rem 0; animation-name: lm-menu-in;
+}
+.lm-dialog-under[data-placed="false"] { opacity: 0; animation: none; }
+@keyframes lm-menu-in { from { opacity: 0; transform: translateY(-0.5rem) scale(0.97); } }
+@keyframes lm-dialog-in { from { opacity: 0; transform: translateY(0.75rem) scale(0.98); } }
+.lm-dialog-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 var(--lm-s3); }
+/* Two lines before a title is cut short: "Decline the request for ...?" */
+.lm-dialog-title {
+  margin: 0 var(--lm-s3) 0 var(--lm-s2); font-size: var(--lm-t-head); line-height: 1.25; font-weight: 650; min-width: 0;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.lm-dialog-text { margin: 0 var(--lm-s2) var(--lm-s3); color: var(--lm-text-2); font-size: var(--lm-t-body); }
+.lm-dialog-action {
+  display: flex; align-items: center; width: 100%;
+  padding: var(--lm-s3) var(--lm-s3); margin-bottom: 2px;
+  border-radius: var(--lm-r-m); cursor: pointer; text-align: left;
+}
+.lm-dialog-action:hover, .lm-dialog-action:focus { background: rgba(var(--lm-accent-rgb), 0.14); }
+.lm-dialog-action-icon { flex: 0 0 auto; display: flex; margin-right: var(--lm-s3); color: var(--lm-text-2); }
+.lm-dialog-action-icon .lm-icon, .lm-dialog-action-check .lm-icon { width: 1.25rem; height: 1.25rem; }
+.lm-dialog-action-text { flex: 1 1 auto; min-width: 0; }
+.lm-dialog-action-label { display: block; font-size: var(--lm-t-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lm-dialog-action-detail { display: block; margin-top: 0.15em; color: var(--lm-text-3); font-size: var(--lm-t-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Label and detail on one line, for a list where every line has both. */
+.lm-dialog-action-inline .lm-dialog-action-text { display: flex; align-items: baseline; justify-content: space-between; }
+.lm-dialog-action-inline .lm-dialog-action-detail { flex: 0 0 auto; margin: 0 0 0 var(--lm-s4); }
+.lm-dialog-action-check { flex: 0 0 auto; display: flex; margin-left: var(--lm-s3); color: var(--lm-accent); }
+.lm-dialog-danger, .lm-dialog-danger .lm-dialog-action-icon { color: var(--lm-danger); }
+.lm-dialog-divider { height: 1px; margin: var(--lm-s2) var(--lm-s3); background: var(--lm-line); }
+.lm-dialog .lm-field { margin: 0 var(--lm-s2) var(--lm-s3); }
+.lm-dialog .lm-form-actions { margin: var(--lm-s3) var(--lm-s2) var(--lm-s2); }
+.lm-dialog .lm-form-error, .lm-dialog .lm-hint { margin-left: var(--lm-s2); margin-right: var(--lm-s2); }
+.lm-field-multiline { resize: vertical; min-height: 5.5rem; line-height: 1.4; font-family: inherit; }
+/* Deleting something: red lettering on the page, where it's one choice among
+   others, and solid red on the button that finally does it. */
+.lm-button-danger { color: var(--lm-danger); }
+.lm-dialog .lm-button-danger { background: var(--lm-danger-fill); color: #fff; border-color: transparent; }
+[data-form="touch"] .lm-dialog-layer { align-items: flex-end; }
+/* A sheet lies over the page's text: solid enough that none of it shows. */
+[data-form="touch"][data-theme="dark"] .lm-dialog, [data-form="touch"][data-theme="oled"] .lm-dialog { background: rgba(var(--lm-surface-rgb), 0.95); }
+[data-form="touch"] .lm-dialog { width: 100%; max-width: none; max-height: 85vh; border-radius: var(--lm-r-l, 1rem) var(--lm-r-l, 1rem) 0 0; }
+@keyframes lm-sheet-in { from { transform: translateY(100%); } }
+[data-form="touch"] .lm-dialog { animation-name: lm-sheet-in; }
+[data-motion="off"] .lm-dialog, [data-motion="off"] .lm-dialog-scrim { animation: none; }
+@media (prefers-reduced-motion: reduce) { .lm-dialog, .lm-dialog-scrim { animation: none; } }
+
+/* Small transient message at the bottom of the screen ("Added to Favorites"). */
+.lm-toast {
+  /* Centered without a transform, like the player's note, so text stays sharp. */
+  position: fixed; left: 0; right: 0; bottom: var(--lm-s6); z-index: 60;
+  width: -webkit-fit-content; width: fit-content; margin: 0 auto; max-width: calc(100vw - 2rem);
+  padding: var(--lm-s2) var(--lm-s4); border-radius: var(--lm-r-pill);
+  background: rgba(16, 17, 21, 0.92); color: #f4f2ee; font-size: var(--lm-t-body);
+  animation: lm-fade-in var(--lm-d-fast) var(--lm-ease-move) both; pointer-events: none;
+}
+/* Edit details: short fields side by side, long ones full width. */
+.lm-edit-grid { display: flex; flex-wrap: wrap; }
+.lm-edit-grid .lm-field { flex: 1 1 15rem; min-width: 0; }
+.lm-identify-fields { display: flex; flex-wrap: wrap; }
+.lm-identify-fields .lm-field:first-child { flex: 3 1 14rem; }
+.lm-identify-fields .lm-field:last-child { flex: 1 1 6rem; }
+.lm-edit-lock { margin: 0 var(--lm-s2) var(--lm-s2); }
+/* Round icon-only buttons next to text buttons (favorite, more). */
+.lm-button-icon { display: inline-flex; align-items: center; justify-content: center; width: 2.9rem; height: 2.9rem; padding: 0; vertical-align: top; }
+.lm-button-icon .lm-icon { width: 1.3rem; height: 1.3rem; }
+.lm-button-icon > span { display: flex; }
+.lm-button-pressed { color: var(--lm-accent); }
+/* A quiet scrollbar for long dialogs, patch notes and logs. The browser's own is white on a TV. */
+.lm-dialog, .lm-player-menu, .lm-reading-box { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.22) transparent; }
+.lm-dialog::-webkit-scrollbar, .lm-player-menu::-webkit-scrollbar, .lm-reading-box::-webkit-scrollbar { width: 6px; height: 6px; }
+.lm-dialog::-webkit-scrollbar-thumb, .lm-player-menu::-webkit-scrollbar-thumb, .lm-reading-box::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.22); border-radius: 3px; }
+.lm-dialog::-webkit-scrollbar-track, .lm-player-menu::-webkit-scrollbar-track, .lm-reading-box::-webkit-scrollbar-track { background: transparent; }
+.lm-reading-box::-webkit-scrollbar-corner { background: transparent; }
+/* A remote has nothing to drag, and the next line peeks in from below. */
+[data-form="tv"] .lm-dialog, [data-form="tv"] .lm-player-menu { scrollbar-width: none; }
+[data-form="tv"] .lm-dialog::-webkit-scrollbar, [data-form="tv"] .lm-player-menu::-webkit-scrollbar { display: none; }
+[data-theme="light"] .lm-dialog, [data-theme="light"] .lm-reading-box { scrollbar-color: rgba(0,0,0,0.25) transparent; }
+[data-theme="light"] .lm-dialog::-webkit-scrollbar-thumb, [data-theme="light"] .lm-reading-box::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.25); }
+
+/* ---------------------------------------------------------------- Browse */
+/* Sort and Filters above a grid, then the letter jump. Margins instead of
+   flex `gap` (Chromium 68 has no gap for flexbox). */
+.lm-toolbar { display: flex; flex-wrap: wrap; align-items: center; margin: 0 0 var(--lm-s2); }
+.lm-toolbar .lm-button { margin: 0 var(--lm-s2) var(--lm-s2) 0; padding: var(--lm-s2) var(--lm-s4); font-size: var(--lm-t-small); }
+/* A button with an icon lays the two out in a row (the icon is a block). */
+.lm-button > .lm-icon { display: inline-block; width: 1.15em; height: 1.15em; margin-right: var(--lm-s2); vertical-align: -0.22em; }
+/* Icon-only buttons have no label beside the icon: no gap, or it sits off center. */
+.lm-button-icon > .lm-icon { margin-right: 0; }
+/* One line that scrolls sideways on narrow screens rather than wrapping
+   into a block of letters. The padding leaves room for the focus glow. */
+.lm-alpha {
+  display: flex; flex-wrap: nowrap; overflow-x: auto;
+  margin: 0 calc(-1 * var(--lm-s1)) var(--lm-s4); padding: var(--lm-s1);
+  scrollbar-width: none;
+}
+.lm-alpha::-webkit-scrollbar { display: none; }
+.lm-alpha-letter {
+  /* 27 letters fit a 1280-wide window and a TV; phones scroll the bar. */
+  flex: none; min-width: 1.55rem; height: 1.8rem; line-height: 1.8rem; margin-right: 0.1rem;
+  border-radius: var(--lm-r-pill); text-align: center;
+  font-size: var(--lm-t-small); font-weight: 600; color: var(--lm-text-3); cursor: pointer;
+}
+.lm-alpha-letter:hover, .lm-alpha-letter:focus { color: var(--lm-text); background: rgba(var(--lm-surface-rgb), 0.8); }
+.lm-alpha-letter[data-current="true"] { color: #16130d; background: var(--lm-accent); }
+.lm-dialog-section { margin: var(--lm-s4) var(--lm-s2) var(--lm-s2); font-size: var(--lm-t-small); font-weight: 600; color: var(--lm-text-3); }
+.lm-dialog-section:first-of-type { margin-top: var(--lm-s1); }
+.lm-pill-set { display: flex; flex-wrap: wrap; margin: 0 var(--lm-s1) var(--lm-s2); }
+.lm-dialog .lm-choice-pill { margin: 0 var(--lm-s2) var(--lm-s2) 0; padding: var(--lm-s2) var(--lm-s4); font-size: var(--lm-t-body); }
+.lm-empty { margin: var(--lm-s5) 0; }
+.lm-empty .lm-hint { margin-bottom: var(--lm-s3); }
+
+/* Genre and studio links under a title's summary. */
+.lm-tag-link { display: inline-block; color: var(--lm-text-2); border-radius: var(--lm-r-s); padding: 0 var(--lm-s1); margin: 0 calc(-1 * var(--lm-s1)); cursor: pointer; }
+.lm-tag-link:hover, .lm-tag-link:focus { color: var(--lm-text); background: rgba(var(--lm-surface-rgb), 0.8); }
+.lm-tag-sep { margin: 0 var(--lm-s2); color: var(--lm-text-3); }
+
+/* Side header (person, album, artist pages): picture beside the name,
+   details and description. */
+.lm-side-head { display: flex; align-items: flex-start; margin: 0 0 var(--lm-s6); }
+.lm-side-art { flex: none; width: 11rem; margin-right: var(--lm-s6); border-radius: var(--lm-r-m); overflow: hidden; }
+.lm-side-body { flex: 1 1 auto; min-width: 0; max-width: 40rem; }
+.lm-side-body .lm-spotlight-title { margin-bottom: var(--lm-s2); }
+.lm-side-body .lm-link { display: inline-block; cursor: pointer; }
+.lm-side-art-square { width: 13rem; }
+.lm-side-links { margin: 0 0 var(--lm-s2); font-size: var(--lm-t-body); }
+/* An album's track list: number, title (and guest artist), length. */
+.lm-tracks { max-width: 52rem; margin: 0 0 var(--lm-s6); }
+.lm-track {
+  display: flex; align-items: center;
+  padding: var(--lm-s2) var(--lm-s3); border-radius: var(--lm-r-m); cursor: pointer;
+}
+.lm-track:hover, .lm-track:focus { background: rgba(var(--lm-surface-rgb), 0.8); }
+.lm-track-num { flex: none; width: 2.2rem; color: var(--lm-text-3); font-variant-numeric: tabular-nums; }
+.lm-track-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.lm-track-title, .lm-track-artist { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lm-track-artist { color: var(--lm-text-3); font-size: var(--lm-t-small); }
+.lm-track-fav { flex: none; margin: 0 var(--lm-s3); color: var(--lm-accent); }
+.lm-track-fav .lm-icon { width: 0.9rem; height: 0.9rem; }
+.lm-track-len { flex: none; margin-left: var(--lm-s3); color: var(--lm-text-3); font-variant-numeric: tabular-nums; }
+.lm-clamp-5 { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+[data-form="touch"] .lm-side-head { display: block; }
+[data-form="touch"] .lm-side-art { width: 8rem; margin: 0 0 var(--lm-s4); }
+/* Episodes left on a show or season, in the played badge's corner. */
+.lm-badge-count {
+  position: absolute; top: var(--lm-s2); right: var(--lm-s2);
+  min-width: 1.1rem; height: 1.1rem; padding: 0 0.3rem; line-height: 1.1rem;
+  border-radius: var(--lm-r-pill); text-align: center; font-size: 0.65rem; font-weight: 700;
+  background: rgba(10, 11, 14, 0.72); color: #f4f2ee; font-variant-numeric: tabular-nums;
+}
+/* Readable from the sofa: at least 18px on a 1080p TV. */
+[data-form="tv"] .lm-badge-count { min-width: 1.5rem; height: 1.5rem; line-height: 1.5rem; padding: 0 0.4rem; font-size: 0.85rem; }
+
+/* Music in the player: the cover over a blurred, dimmed copy of itself.
+   Under the controls and subtitles (it comes before them in the page).
+   The wash uses a CSS blur filter, which Chromium 68 supports; it's a
+   still image, so it costs nothing per frame. */
+.lm-now-playing {
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  pointer-events: none; text-align: center;
+}
+.lm-now-playing-wash {
+  position: absolute; top: -10%; right: -10%; bottom: -10%; left: -10%;
+  background-size: cover; background-position: center;
+  filter: blur(40px) brightness(0.35);
+}
+.lm-now-playing-cover {
+  position: relative; width: 18rem; height: 18rem; object-fit: cover;
+  border-radius: var(--lm-r-m); box-shadow: 0 1.5rem 3rem rgba(0, 0, 0, 0.5);
+}
+.lm-now-playing-title { position: relative; margin: var(--lm-s5) 0 var(--lm-s1); font-size: var(--lm-t-title); font-weight: 650; color: #fff; }
+.lm-now-playing-artist, .lm-now-playing-album { position: relative; margin: 0; color: rgba(255, 255, 255, 0.72); }
+.lm-now-playing-album { font-size: var(--lm-t-small); color: rgba(255, 255, 255, 0.5); }
+[data-form="touch"] .lm-now-playing-cover { width: 12rem; height: 12rem; }
+
+/* A second part of a form panel (Accounts: approving another device). */
+.lm-form-section { margin-top: var(--lm-s6); padding-top: var(--lm-s5); border-top: 1px solid var(--lm-line); }
+.lm-form-section h2 { margin: 0 0 var(--lm-s2); font-size: var(--lm-t-head); font-weight: 650; }
+
+/* Version choice under a title's buttons. */
+.lm-version-line { margin: var(--lm-s3) 0 0; }
+.lm-version-line .lm-select { cursor: pointer; }
+
+/* ---------------------------------------------------------------- Music */
+/* The element music plays through: present (so it keeps playing), never
+   seen. Not display:none, which some TV engines treat as "stop decoding". */
+.lm-music-element { position: fixed; width: 1px; height: 1px; left: -10px; bottom: -10px; opacity: 0; pointer-events: none; }
+/* Room under the last row of a page so the mini player never covers it. */
+[data-mini="on"] .lm-layer { padding-bottom: calc(var(--lm-safe-y) + 5.5rem); }
+/* "Previous" is the Next icon mirrored. */
+.lm-flip { display: block; transform: scaleX(-1); }
+
+/* Mini player: a glass bar centred along the bottom edge. */
+.lm-mini {
+  position: fixed; z-index: 20;
+  left: 50%; bottom: var(--lm-s4);
+  width: 40rem; max-width: calc(100% - 2 * var(--lm-safe-x));
+  margin-left: -20rem;
+  display: flex; align-items: center;
+  padding: var(--lm-s2) var(--lm-s3) var(--lm-s2) var(--lm-s2);
+  border-radius: var(--lm-r-l); overflow: hidden;
+}
+.lm-mini-progress { position: absolute; top: 0; left: 0; right: 0; height: 2px; background: rgba(255, 255, 255, 0.08); }
+.lm-mini-progress-fill { height: 100%; background: var(--lm-accent); }
+.lm-mini-info { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; padding: var(--lm-s1); border-radius: var(--lm-r-m); cursor: pointer; }
+.lm-mini-info:hover, .lm-mini-info:focus { background: rgba(255, 255, 255, 0.08); }
+.lm-mini-cover { flex: none; width: 3rem; height: 3rem; margin-right: var(--lm-s3); border-radius: var(--lm-r-s); overflow: hidden; background: rgba(255, 255, 255, 0.06); }
+.lm-mini-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.lm-mini-text { min-width: 0; display: flex; flex-direction: column; }
+.lm-mini-title, .lm-mini-artist { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lm-mini-title { font-weight: 600; }
+.lm-mini-artist { color: var(--lm-text-3); font-size: var(--lm-t-small); }
+.lm-mini-buttons { flex: none; display: flex; align-items: center; margin-left: var(--lm-s2); }
+.lm-mini-buttons > * + * { margin-left: var(--lm-s1); }
+/* Below ~700px wide the bar spans the screen and keeps play/pause and next. */
+@media (max-width: 700px) {
+  .lm-mini { left: var(--lm-s3); right: var(--lm-s3); width: auto; max-width: none; margin-left: 0; bottom: var(--lm-s3); }
+  .lm-mini [data-focus-id="mini-prev"] { display: none; }
+}
+
+/* Now playing screen. */
+.lm-music { position: relative; display: flex; align-items: center; margin: 0 0 var(--lm-s6); padding: var(--lm-s5) 0; }
+.lm-music-wash {
+  position: absolute; top: -20%; bottom: -20%; left: calc(-1 * var(--lm-safe-x)); right: calc(-1 * var(--lm-safe-x));
+  background-size: cover; background-position: center;
+  filter: blur(48px) saturate(1.2); opacity: 0.28; pointer-events: none;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 25%, #000 70%, transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0%, #000 25%, #000 70%, transparent 100%);
+}
+.lm-music-cover { position: relative; flex: none; width: 18rem; margin-right: var(--lm-s7); border-radius: var(--lm-r-m); overflow: hidden; box-shadow: 0 1.5rem 3rem rgba(0, 0, 0, 0.45); }
+.lm-music-cover .lm-card-art { padding-top: 100%; }
+.lm-music-body { position: relative; flex: 1 1 auto; min-width: 0; max-width: 36rem; }
+.lm-music-album { display: inline-block; margin-bottom: var(--lm-s4); color: var(--lm-text-3); }
+.lm-music-scrub { margin: var(--lm-s4) 0 var(--lm-s1); border-radius: var(--lm-r-s); cursor: pointer; }
+.lm-music-hit { padding: var(--lm-s2) 0; }
+.lm-music-track { position: relative; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.16); }
+.lm-music-played { position: absolute; top: 0; left: 0; bottom: 0; border-radius: 2px; background: var(--lm-accent); }
+.lm-music-scrub { outline: none; touch-action: none; }
+.lm-music-scrub:focus { box-shadow: none; }
+.lm-music-thumb {
+  position: absolute; top: 50%;
+  width: 0.75rem; height: 0.75rem; margin: -0.375rem 0 0 -0.375rem;
+  border-radius: 50%; background: #fff;
+  opacity: 0; transition: opacity var(--lm-d-fast) var(--lm-ease-focus);
+}
+.lm-music-scrub:hover .lm-music-thumb, .lm-music-scrub-dragging .lm-music-thumb { opacity: 1; }
+.lm-music-scrub:focus .lm-music-thumb { opacity: 1; box-shadow: 0 0 0 0.25rem rgba(var(--lm-accent-rgb), 0.55); }
+.lm-music .lm-player-times { display: flex; justify-content: space-between; color: var(--lm-text-3); font-size: var(--lm-t-small); font-variant-numeric: tabular-nums; }
+.lm-music-buttons { display: flex; align-items: center; margin-top: var(--lm-s4); }
+.lm-music-buttons > * + * { margin-left: var(--lm-s3); }
+.lm-music-buttons .lm-icon-button-main { background: var(--lm-accent); color: #16130d; }
+[data-form="touch"] .lm-music { display: block; text-align: left; }
+[data-form="touch"] .lm-music-cover { width: 70%; max-width: 18rem; margin: 0 0 var(--lm-s5); }
+
+/* Live TV in the player: badge, what's on and its progress, in place of
+   the scrub bar. */
+.lm-live-bar { display: flex; flex-wrap: wrap; align-items: center; margin: 0 0 var(--lm-s3); }
+.lm-live-pill { flex: none; margin-right: var(--lm-s3); padding: 0.1rem var(--lm-s2); border-radius: var(--lm-r-s); background: var(--lm-danger-fill); color: #fff; font-size: var(--lm-t-small); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.lm-live-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.lm-live-episode { font-weight: 400; color: var(--lm-text-2); }
+.lm-live-time { flex: none; margin-left: var(--lm-s3); color: var(--lm-text-2); font-size: var(--lm-t-small); font-variant-numeric: tabular-nums; }
+.lm-live-progress { flex: 1 0 100%; height: 3px; margin-top: var(--lm-s2); border-radius: 2px; background: rgba(255, 255, 255, 0.2); }
+.lm-live-progress-fill { height: 100%; border-radius: 2px; background: var(--lm-accent); }
+.lm-channel-logo { flex: none; width: 3rem; height: 3rem; margin-right: var(--lm-s3); border-radius: var(--lm-r-s); overflow: hidden; background: rgba(255, 255, 255, 0.08); display: flex; align-items: center; justify-content: center; font-weight: 700; }
+.lm-channel-logo img { width: 100%; height: 100%; object-fit: contain; }
+
+/* ---------------------------------------------------------------- Live TV */
+/* Channel tiles: the logo sits on a quiet frame (logos are often small,
+   transparent PNGs), contained, never cropped. */
+.lm-channel-frame { padding-top: 56.25%; background: rgba(var(--lm-surface-rgb), 0.8); }
+.lm-channel-frame-logo { position: absolute; top: 20%; left: 20%; width: 60%; height: 60%; object-fit: contain; }
+.lm-channel-frame-name { position: absolute; top: 0; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: center; padding: var(--lm-s3); text-align: center; font-weight: 650; }
+
+/* Guide header: day pills, then Earlier / Now / Later. */
+.lm-guide-head { margin: 0 0 var(--lm-s3); }
+.lm-guide-days { margin: 0 0 var(--lm-s2); }
+/* The grid: a channel column, then the timeline. Blocks are absolutely
+   placed by start and length inside each row's line. */
+.lm-guide { margin: 0 0 var(--lm-s6); }
+.lm-guide-ruler, .lm-guide-row { display: flex; }
+.lm-guide-corner, .lm-guide-channel { flex: none; width: 12rem; margin-right: var(--lm-s2); }
+.lm-guide-corner { color: var(--lm-text-3); font-size: var(--lm-t-small); padding: var(--lm-s1) var(--lm-s2); }
+.lm-guide-times, .lm-guide-line { position: relative; flex: 1 1 auto; min-width: 0; }
+.lm-guide-times { height: 1.6rem; border-bottom: 1px solid var(--lm-line); }
+.lm-guide-time { position: absolute; top: var(--lm-s1); padding-left: var(--lm-s1); color: var(--lm-text-3); font-size: var(--lm-t-small); font-variant-numeric: tabular-nums; border-left: 1px solid var(--lm-line); }
+.lm-guide-row { height: 4rem; margin-top: var(--lm-s1); }
+.lm-guide-channel { display: flex; align-items: center; padding: var(--lm-s1) var(--lm-s2); border-radius: var(--lm-r-m); cursor: pointer; }
+.lm-guide-channel:hover, .lm-guide-channel:focus { background: rgba(var(--lm-surface-rgb), 0.8); }
+.lm-guide-channel .lm-channel-logo { width: 2.75rem; height: 2.75rem; }
+.lm-guide-channel-text { min-width: 0; display: flex; flex-direction: column; }
+.lm-guide-channel-num { color: var(--lm-text-3); font-size: var(--lm-t-small); font-variant-numeric: tabular-nums; }
+.lm-guide-channel-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.lm-guide-slot { position: absolute; top: 0; bottom: 0; padding-right: 2px; }
+.lm-guide-cell {
+  height: 100%; display: flex; flex-direction: column; justify-content: center;
+  padding: 0 var(--lm-s3); border-radius: var(--lm-r-s); overflow: hidden;
+  background: rgba(var(--lm-surface-rgb), 0.7); cursor: pointer;
+}
+/* A thin left edge hints at the programme's kind; one accent stays the
+   only strong colour (on air). */
+.lm-guide-slot[data-kind="movie"] .lm-guide-cell { box-shadow: inset 3px 0 0 rgba(var(--lm-accent-rgb), 0.55); }
+.lm-guide-slot[data-kind="sports"] .lm-guide-cell { box-shadow: inset 3px 0 0 rgba(120, 190, 140, 0.6); }
+.lm-guide-slot[data-kind="kids"] .lm-guide-cell { box-shadow: inset 3px 0 0 rgba(130, 170, 230, 0.6); }
+.lm-guide-slot[data-kind="news"] .lm-guide-cell { box-shadow: inset 3px 0 0 rgba(200, 200, 200, 0.45); }
+.lm-guide-slot[data-past="true"] .lm-guide-cell { opacity: 0.55; }
+.lm-guide-cell[data-current="true"] { background: rgba(var(--lm-accent-rgb), 0.16); }
+.lm-guide-cell:hover { background: rgba(var(--lm-surface-rgb), 0.95); }
+.lm-guide-cell:focus { background: rgba(var(--lm-surface-rgb), 1); box-shadow: 0 0 0 2px var(--lm-accent); }
+.lm-guide-cell-title, .lm-guide-cell-time { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lm-guide-cell-title { font-weight: 600; font-size: var(--lm-t-body); }
+.lm-guide-cell-time { color: var(--lm-text-3); font-size: var(--lm-t-small); font-variant-numeric: tabular-nums; }
+.lm-guide-now { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--lm-danger-fill); pointer-events: none; z-index: 1; }
+.lm-guide-empty { display: flex; align-items: center; height: 100%; padding-left: var(--lm-s3); color: var(--lm-text-3); font-size: var(--lm-t-small); }
+.lm-rec-dot { display: inline-block; width: 0.55rem; height: 0.55rem; margin-right: var(--lm-s2); border-radius: 50%; background: var(--lm-danger-fill); vertical-align: 0.05em; }
+.lm-program-when { color: var(--lm-text); font-variant-numeric: tabular-nums; }
+/* Narrow screens: a slimmer channel column with just the logo. */
+[data-form="touch"] .lm-guide-corner, [data-form="touch"] .lm-guide-channel { width: 3.5rem; }
+[data-form="touch"] .lm-guide-channel-text { display: none; }
+
+/* Scheduled recordings. */
+.lm-timer { display: flex; align-items: center; padding: var(--lm-s2) var(--lm-s3); border-bottom: 1px solid var(--lm-line); }
+.lm-timer .lm-button { flex: none; margin-left: var(--lm-s3); padding: var(--lm-s1) var(--lm-s4); font-size: var(--lm-t-small); }
+
+/* Closing button row at the bottom right of a form panel (Accounts: Done). */
+.lm-form-footer { display: flex; justify-content: flex-end; margin-top: var(--lm-s5); }
+/* The bell in the top bar and its count. */
+.lm-bell { position: relative; padding-left: var(--lm-s3); padding-right: var(--lm-s3); }
+.lm-bell .lm-icon { width: 1.25rem; height: 1.25rem; vertical-align: middle; }
+.lm-bell-badge {
+  position: absolute; top: 0.1rem; right: 0.1rem; min-width: 1.05rem; height: 1.05rem; padding: 0 0.25rem;
+  border-radius: var(--lm-r-pill); background: var(--lm-accent); color: #16130d;
+  font-size: 0.6875rem; font-weight: 700; line-height: 1.05rem; text-align: center;
+}
+[data-form="tv"] .lm-bell-badge { min-width: 1.2rem; height: 1.2rem; line-height: 1.2rem; font-size: 0.75rem; }
+.lm-notices { max-width: 40rem; }
+.lm-notices-head { display: flex; align-items: center; justify-content: space-between; }
+.lm-notices-head .lm-button { margin: 0 0 0 var(--lm-s3); }
+.lm-notices-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; }
+/* A phone has no room for the buttons beside the title. */
+[data-form="touch"] .lm-notices-head { display: block; }
+[data-form="touch"] .lm-notices-actions { justify-content: flex-start; margin-top: var(--lm-s3); }
+[data-form="touch"] .lm-notices-head .lm-button { margin: 0 var(--lm-s2) var(--lm-s2) 0; }
+.lm-plain-row.lm-notice-row { margin: var(--lm-s1) 0; padding: var(--lm-s2) var(--lm-s3); border-radius: var(--lm-r-m); cursor: pointer; }
+/* Every line starts with a mark for its kind; an update's has the accent. */
+.lm-notice-mark { flex: 0 0 auto; width: 1.1rem; height: 1.1rem; margin-right: var(--lm-s3); color: var(--lm-text-2); }
+.lm-notice-mark[data-kind="update"] { color: var(--lm-accent); }
+/* Patch notes: versions to pick from, then the notes in a box of their own. */
+.lm-notes { max-width: 52rem; }
+.lm-notes-back { margin: 0 0 var(--lm-s4); }
+.lm-notes .lm-count { margin-left: var(--lm-s3); }
+.lm-notes-versions { display: flex; flex-wrap: wrap; margin: var(--lm-s3) 0; }
+.lm-notes-versions .lm-nav-item { margin: 0 var(--lm-s2) var(--lm-s2) 0; }
+.lm-notes-text { padding: 0 var(--lm-s4) var(--lm-s4); line-height: 1.5; }
+.lm-notes-text h2 { margin: var(--lm-s5) 0 var(--lm-s3); font-size: var(--lm-t-head); font-weight: 650; }
+.lm-notes-text ul { list-style: none; margin: 0; padding: 0; }
+.lm-notes-text li { margin: 0 0 var(--lm-s3); max-width: 46rem; color: var(--lm-text-2); font-size: var(--lm-t-body); overflow-wrap: break-word; }
+.lm-notes-text strong { color: var(--lm-text); font-weight: 650; }
+/* PIN pad (kid profiles): dots, then a 3-column keypad sized for a remote and a finger. */
+.lm-pin { max-width: 18rem; margin: 0 auto; }
+.lm-pin-dots { display: flex; justify-content: center; min-height: 1rem; margin: var(--lm-s3) 0 var(--lm-s5); }
+.lm-pin-dot { width: 0.75rem; height: 0.75rem; margin: 0 0.4rem; border-radius: 50%; border: 2px solid var(--lm-text-3); }
+.lm-pin-dot[data-on="true"] { background: var(--lm-accent); border-color: var(--lm-accent); }
+.lm-pin-keys { display: grid; grid-template-columns: repeat(3, 1fr); grid-gap: var(--lm-s3); }
+.lm-pin-key {
+  display: flex; align-items: center; justify-content: center; height: 3.25rem;
+  border: 1px solid var(--lm-line); border-radius: var(--lm-r-m); background: rgba(var(--lm-surface-rgb), 0.6);
+  font-size: var(--lm-t-title); font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer;
+  -webkit-user-select: none; user-select: none;
+}
+.lm-pin-blank { visibility: hidden; }
+.lm-pin-key .lm-icon { width: 1.6rem; height: 1.6rem; }
+.lm-pin-actions { text-align: center; margin-top: var(--lm-s4); }
+.lm-pin-actions .lm-button { margin-right: 0; }
+/* Everything about the lock on one screen, centered under the pad. */
+.lm-pin-gate { max-width: 34rem; }
+.lm-pin-gate h1, .lm-pin-gate .lm-form-intro { text-align: center; }
+.lm-pin-gate .lm-form-footer { flex-wrap: wrap; justify-content: center; margin-top: var(--lm-s4); }
+.lm-pin-gate .lm-form-footer .lm-button { margin: 0 var(--lm-s2) var(--lm-s2); white-space: nowrap; }
+[data-form="tv"] .lm-pin-key { height: 2.85rem; }
+[data-form="tv"] .lm-pin-gate { padding-top: var(--lm-s5); padding-bottom: var(--lm-s4); }
+[data-form="tv"] .lm-pin-gate .lm-form-intro { margin-bottom: 0; }
+[data-form="tv"] .lm-pin-gate .lm-pin-dots { margin-bottom: var(--lm-s4); }
+
+/* ------------------------------------------------------------------ Requests
+   Discovery cards, title pages, the Requests screen (requests, downloads,
+   calendar, problems) and the *arr tools. Flex and margins where Chromium 68
+   lacks flex gap; CSS grid (grid-gap) for the calendar. */
+.lm-card-tag-status { background: rgba(var(--lm-accent-rgb), 0.92); color: #16130d; }
+.lm-card-art.lm-art-missing { padding-top: 150%; height: 0; background: rgba(var(--lm-surface-rgb), 0.7); }
+.lm-art-missing span {
+  position: absolute; top: 50%; left: var(--lm-s3); right: var(--lm-s3); transform: translateY(-50%);
+  font-size: var(--lm-t-small); font-weight: 600; color: var(--lm-text-3); text-align: center;
+  overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical;
+}
+.lm-card-more-art { background: rgba(var(--lm-surface-rgb), 0.55); }
+.lm-card-more-art .lm-icon { position: absolute; top: 50%; left: 50%; width: 2rem; height: 2rem; margin: -1rem 0 0 -1rem; color: var(--lm-text-2); }
+.lm-genre-tile .lm-card-art::after { content: ""; position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: linear-gradient(to top, rgba(0,0,0,0.72), rgba(0,0,0,0.1)); }
+.lm-genre-name {
+  position: absolute; left: var(--lm-s3); right: var(--lm-s3); bottom: var(--lm-s3);
+  color: #f4f2ee; font-size: var(--lm-t-head); font-weight: 650; text-shadow: 0 1px 6px rgba(0,0,0,0.5);
+  /* Translated names can be long; the tile has room for three lines. */
+  line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+}
+/* Network and studio tiles: the logo in one color, so black and white logos both read. */
+.lm-company-tile .lm-card-frame { position: relative; height: 0; padding-top: 56.25%; background: rgba(var(--lm-surface-rgb), 0.7); }
+.lm-company-logo {
+  position: absolute; top: 50%; left: 50%; max-width: 64%; max-height: 46%;
+  transform: translate(-50%, -50%); filter: brightness(0) invert(1); opacity: 0.88;
+}
+[data-theme="light"] .lm-company-logo { filter: brightness(0); opacity: 0.78; }
+/* Already in two light shades: keep them, and turn them dark on the light theme. */
+.lm-company-logo[data-shaded="true"] { filter: none; }
+[data-theme="light"] .lm-company-logo[data-shaded="true"] { filter: invert(1); }
+/* No logo: the name, centered, in the theme's text color (the genre style is white over artwork). */
+.lm-company-tile .lm-genre-name { top: 50%; bottom: auto; transform: translateY(-50%); text-align: center; color: var(--lm-text); text-shadow: none; }
+.lm-request-status { margin: var(--lm-s2) 0 0; color: var(--lm-accent); font-weight: 600; font-size: var(--lm-t-body); }
+.lm-progress-inline { position: relative; left: auto; right: auto; bottom: auto; max-width: 24rem; margin: var(--lm-s2) 0; background: rgba(var(--lm-surface-rgb), 0.9); }
+.lm-progress-inline[data-status="warning"] .lm-progress-fill, .lm-progress-inline[data-status="failed"] .lm-progress-fill { background: var(--lm-error); }
+.lm-progress-inline[data-status="paused"] .lm-progress-fill, .lm-progress-inline[data-status="queued"] .lm-progress-fill { background: var(--lm-text-3); }
+.lm-request-tools { margin-top: var(--lm-s2); }
+.lm-request-seasons { margin-bottom: var(--lm-s6); max-width: 40rem; }
+.lm-plain-list { list-style: none; margin: 0; padding: 0; }
+.lm-plain-row { display: flex; align-items: center; padding: var(--lm-s2) 0; border-top: 1px solid var(--lm-line); }
+.lm-plain-main { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lm-plain-detail { margin: 0 var(--lm-s3); color: var(--lm-text-3); font-size: var(--lm-t-small); white-space: nowrap; }
+
+.lm-status-pill {
+  flex: 0 0 auto; display: inline-block; padding: 0.15rem 0.6rem;
+  border: 1px solid var(--lm-line); border-radius: var(--lm-r-pill);
+  color: var(--lm-text-2); font-size: var(--lm-t-small); font-weight: 600; white-space: nowrap;
+}
+.lm-status-pill[data-status="available"], .lm-status-pill[data-status="downloading"], .lm-status-pill[data-status="processing"], .lm-status-pill[data-status="current"] {
+  border-color: rgba(var(--lm-accent-rgb), 0.5); color: var(--lm-accent);
+}
+.lm-status-pill[data-status="warning"], .lm-status-pill[data-status="failed"], .lm-status-pill[data-status="declined"] {
+  border-color: var(--lm-error); color: var(--lm-error);
+}
+
+/* Lists stay readable at 60rem; the calendar grids use the full width. */
+.lm-requests { max-width: 60rem; }
+/* Beside a list, the actions stay quiet until the remote is on them. */
+.lm-req-actions .lm-button:not(:focus):not(:hover) { background: transparent; border-color: transparent; color: var(--lm-text-2); }
+.lm-request-filters { display: flex; flex-wrap: wrap; align-items: center; margin-bottom: var(--lm-s3); }
+.lm-chip-toggle {
+  margin: 0 var(--lm-s2) var(--lm-s2) 0; padding: 0.3rem 0.85rem;
+  border: 1px solid var(--lm-line); border-radius: var(--lm-r-pill);
+  color: var(--lm-text-2); font-size: var(--lm-t-small); font-weight: 600; cursor: pointer;
+  transition: background-color var(--lm-d-fast) var(--lm-ease-focus), color var(--lm-d-fast) var(--lm-ease-focus);
+}
+.lm-chip-toggle[data-current="true"] { background: rgba(var(--lm-accent-rgb), 0.16); border-color: rgba(var(--lm-accent-rgb), 0.5); color: var(--lm-text); }
+.lm-chip-toggle:hover { color: var(--lm-text); }
+.lm-chip-toggle:focus { box-shadow: var(--lm-focus-ring); color: var(--lm-text); outline: none; }
+.lm-filter-gap { width: var(--lm-s4); }
+
+.lm-req-list { list-style: none; margin: 0 0 var(--lm-s5); padding: 0; }
+.lm-req-quota { margin-bottom: var(--lm-s3); }
+.lm-req-row { display: flex; flex-wrap: wrap; align-items: center; border-top: 1px solid var(--lm-line); }
+.lm-req-main {
+  flex: 1 1 22rem; min-width: 0; display: flex; align-items: center;
+  margin: var(--lm-s1) 0; padding: var(--lm-s2); border-radius: var(--lm-r-m); cursor: pointer;
+}
+.lm-req-main:hover { background: rgba(var(--lm-surface-rgb), 0.45); }
+.lm-req-main:focus { box-shadow: var(--lm-focus-ring); outline: none; }
+.lm-req-thumb { flex: 0 0 auto; width: 3rem; margin-right: var(--lm-s3); }
+.lm-req-thumb .lm-card-art { border-radius: var(--lm-r-s); }
+.lm-req-thumb .lm-art-missing span { display: none; }
+.lm-req-text { flex: 1 1 auto; min-width: 0; margin-right: var(--lm-s3); }
+.lm-req-title { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lm-req-year { color: var(--lm-text-3); font-weight: 500; }
+.lm-req-detail { color: var(--lm-text-2); font-size: var(--lm-t-small); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lm-req-warning { color: var(--lm-error); white-space: normal; }
+.lm-req-quote { margin: var(--lm-s1) 0; color: var(--lm-text-2); font-size: var(--lm-t-small); font-style: italic; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.lm-req-side { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; }
+.lm-req-source { margin-top: var(--lm-s1); color: var(--lm-text-3); font-size: var(--lm-t-small); }
+.lm-req-actions { flex: 0 0 auto; display: flex; flex-wrap: wrap; padding: var(--lm-s2) 0 var(--lm-s2) var(--lm-s2); }
+.lm-req-actions .lm-button { margin: 0 0 var(--lm-s1) var(--lm-s2); }
+.lm-tabular { font-variant-numeric: tabular-nums; }
+
+.lm-cal-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-bottom: var(--lm-s3); }
+.lm-cal-views { display: flex; flex-wrap: wrap; }
+.lm-cal-nav { display: flex; align-items: center; flex-wrap: wrap; }
+.lm-cal-nav .lm-button { margin: 0 var(--lm-s2) var(--lm-s2) 0; }
+.lm-cal-range { margin: 0 var(--lm-s4) var(--lm-s2) 0; font-size: var(--lm-t-head); font-weight: 650; white-space: nowrap; }
+.lm-cal-day { margin-bottom: var(--lm-s4); }
+.lm-cal-day-title { margin: var(--lm-s4) 0 var(--lm-s1); font-size: var(--lm-t-body); font-weight: 650; color: var(--lm-text-2); }
+.lm-cal-day-title[data-today="true"] { color: var(--lm-accent); }
+.lm-cal-time { flex: 0 0 auto; width: 4rem; margin-right: var(--lm-s2); color: var(--lm-text-2); font-size: var(--lm-t-small); }
+.lm-cal-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-gap: var(--lm-s2); }
+.lm-cal-col { min-width: 0; padding: var(--lm-s2); border-radius: var(--lm-r-m); background: rgba(var(--lm-surface-rgb), 0.35); min-height: 10rem; }
+/* Today: a tint and an accent date, not a border (a border reads as focus). */
+.lm-cal-col[data-today="true"] { background: rgba(var(--lm-accent-rgb), 0.08); }
+.lm-cal-col[data-today="true"] .lm-cal-col-title { color: var(--lm-accent); }
+.lm-cal-col-title { margin: 0 0 var(--lm-s2); font-size: var(--lm-t-small); font-weight: 650; color: var(--lm-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lm-cal-chip {
+  display: block; margin-bottom: var(--lm-s2); padding: var(--lm-s2);
+  border-radius: var(--lm-r-s); background: rgba(var(--lm-surface-rgb), 0.7); cursor: pointer; overflow: hidden;
+}
+.lm-cal-chip:focus { box-shadow: var(--lm-focus-ring); outline: none; }
+.lm-cal-chip > span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--lm-t-small); }
+.lm-cal-chip-time { color: var(--lm-text-3); }
+.lm-cal-chip-title { font-weight: 650; }
+.lm-cal-chip-detail { color: var(--lm-text-2); }
+.lm-cal-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-gap: 2px; margin-bottom: var(--lm-s4); }
+.lm-cal-head { padding: var(--lm-s1) var(--lm-s2); color: var(--lm-text-3); font-size: var(--lm-t-small); font-weight: 600; }
+.lm-cal-cell { min-width: 0; min-height: 5.5rem; padding: var(--lm-s1) var(--lm-s2); border-radius: var(--lm-r-s); background: rgba(var(--lm-surface-rgb), 0.35); cursor: pointer; overflow: hidden; }
+.lm-cal-cell[data-current="true"] { background: rgba(var(--lm-accent-rgb), 0.16); }
+.lm-cal-cell:focus { box-shadow: var(--lm-focus-ring); outline: none; }
+.lm-cal-cell-day { font-size: var(--lm-t-small); font-weight: 650; color: var(--lm-text-2); }
+.lm-cal-cell-day[data-other="true"] { color: var(--lm-text-3); opacity: 0.6; }
+.lm-cal-cell-day[data-today="true"] { color: var(--lm-accent); }
+.lm-cal-cell-entry { margin-top: 2px; font-size: 0.68rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lm-cal-cell-more { margin-top: 2px; font-size: 0.68rem; color: var(--lm-text-3); }
+[data-form="tv"] .lm-cal-cell-entry, [data-form="tv"] .lm-cal-cell-more { font-size: 0.75rem; }
+/* Phones: the week becomes a list of days; month cells keep only the date
+   and a dot per release. */
+@media (max-width: 40rem) {
+  .lm-cal-week { display: block; }
+  .lm-cal-col { min-height: 0; margin-bottom: var(--lm-s2); }
+  .lm-cal-cell { min-height: 3rem; }
+  .lm-cal-cell-entry, .lm-cal-cell-more { font-size: 0; height: 0.4rem; width: 0.4rem; border-radius: 50%; background: var(--lm-accent); display: inline-block; margin-right: 2px; }
+  .lm-req-main { flex-basis: 100%; }
+  .lm-req-actions { padding-left: 3.75rem; }
+}
+
+.lm-comments { list-style: none; margin: 0 0 var(--lm-s4); padding: 0; }
+.lm-comment { padding: var(--lm-s2) 0; border-bottom: 1px solid var(--lm-line); }
+.lm-comment-who { font-weight: 650; }
+.lm-comment-text { margin: var(--lm-s1) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* A tool for admins at the end of the page, quieter than the rows above it. */
+.lm-arr-panel { max-width: 44rem; margin-bottom: var(--lm-s6); padding-top: var(--lm-s5); border-top: 1px solid var(--lm-line); }
+.lm-arr-panel .lm-row-title { font-size: var(--lm-t-body); }
+.lm-admin-issue[data-level="warning"], .lm-admin-issue[data-level="error"] { color: var(--lm-error); }
+.lm-stats { display: flex; flex-wrap: wrap; }
+.lm-stats-col { flex: 1 1 11rem; margin: 0 var(--lm-s5) var(--lm-s4) 0; }
+.lm-stats-col h3 { margin: 0 0 var(--lm-s2); font-size: var(--lm-t-body); color: var(--lm-text-2); }
+.lm-stats-col ol { margin: 0; padding-left: 1.2rem; }
+.lm-stats-col li { margin-bottom: var(--lm-s1); }
+.lm-check-row { display: flex; align-items: center; padding: var(--lm-s2); border-radius: var(--lm-r-m); cursor: pointer; }
+.lm-check-row:focus { box-shadow: var(--lm-focus-ring); outline: none; }
+.lm-check-row > * + * { margin-left: var(--lm-s2); }
+.lm-check-box {
+  flex: 0 0 auto; display: flex; align-items: center; justify-content: center;
+  width: 1.1rem; height: 1.1rem; border: 1.5px solid var(--lm-text-3); border-radius: 0.3rem;
+}
+.lm-check-row[data-current="true"] .lm-check-box { border-color: var(--lm-accent); background: var(--lm-accent); color: #16130d; }
+.lm-check-box .lm-icon { width: 0.85rem; height: 0.85rem; }
+
+/* Light theme: amber text on a pale background is too faint, so accent states
+   use a tinted fill with normal text instead. */
+[data-theme="light"] .lm-status-pill[data-status="available"],
+[data-theme="light"] .lm-status-pill[data-status="downloading"],
+[data-theme="light"] .lm-status-pill[data-status="processing"],
+[data-theme="light"] .lm-status-pill[data-status="current"] { color: var(--lm-text); background: rgba(var(--lm-accent-rgb), 0.22); }
+[data-theme="light"] .lm-request-status,
+[data-theme="light"] .lm-cal-day-title[data-today="true"],
+[data-theme="light"] .lm-cal-col[data-today="true"] .lm-cal-col-title,
+[data-theme="light"] .lm-cal-cell-day[data-today="true"] { color: var(--lm-text); text-decoration: underline; text-decoration-color: var(--lm-accent); text-underline-offset: 0.2em; }
+
+/* ------------------------------------------------------------------- About */
+.lm-about { margin: 0 0 var(--lm-s4); }
+.lm-about-row { display: flex; justify-content: space-between; align-items: baseline; padding: var(--lm-s3) 0; border-bottom: 1px solid var(--lm-line); }
+.lm-about-row dt { color: var(--lm-text-2); }
+.lm-about-row dd { margin: 0 0 0 var(--lm-s4); font-variant-numeric: tabular-nums; text-align: right; }
+.lm-about-standard { margin-top: var(--lm-s6); }
+/* About's version rows, the Updates block and the licence line share the
+   setting rows' inset, so every left edge in the panel lines up. */
+.lm-about-row { padding-left: var(--lm-s4); padding-right: var(--lm-s4); }
+.lm-about-updates { margin: var(--lm-s5) 0 var(--lm-s4); }
+.lm-about-updates > :not(.lm-setting), .lm-about ~ .lm-setting-help, .lm-about-standard { margin-left: var(--lm-s4); margin-right: var(--lm-s4); }
+.lm-about-updates .lm-form-actions { margin-top: var(--lm-s3); margin-bottom: var(--lm-s3); }
+.lm-admin-head { display: flex; align-items: center; justify-content: space-between; }
+
+/* ---------------------------------------------------------------- Identify */
+/* Results with posters (identify.rs). Posters are 2:3, sized with width and
+   height (no aspect-ratio on Chromium 68); the text column takes the rest. */
+.lm-identify-result { display: flex; align-items: flex-start; padding: var(--lm-s2); margin: 0 calc(-1 * var(--lm-s2)) var(--lm-s1); border-radius: var(--lm-r-m); cursor: pointer; }
+.lm-identify-result:hover, .lm-identify-result:focus { background: rgba(var(--lm-surface-rgb), 0.6); }
+.lm-identify-poster { flex: none; width: 4rem; height: 6rem; margin-right: var(--lm-s3); border-radius: var(--lm-r-s); overflow: hidden; background: var(--lm-skeleton); }
+.lm-identify-poster img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.lm-identify-poster-empty { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; color: var(--lm-text-3); font-size: 1.25rem; }
+.lm-identify-body { flex: 1 1 auto; min-width: 0; }
+.lm-identify-title { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lm-identify-detail { display: block; margin-top: 0.15rem; color: var(--lm-text-3); font-size: var(--lm-t-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lm-identify-overview { margin-top: var(--lm-s1); color: var(--lm-text-2); font-size: var(--lm-t-small); }
+.lm-identify-chosen { display: flex; align-items: flex-start; }
+.lm-identify-chosen .lm-identify-poster { width: 5.5rem; height: 8.25rem; margin-right: var(--lm-s4); }
+
+/* -------------------------------------------------------------- Tooltips */
+/* Icon-only buttons name themselves on hover (after a short wait, so passing
+   over a row of buttons doesn't flicker labels) and on keyboard focus (at
+   once). See Focusable's `tooltip`. */
+[data-tooltip] { position: relative; }
+[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute; left: 50%; bottom: 100%; margin-bottom: var(--lm-s2);
+  transform: translateX(-50%); transform-origin: 50% 100%;
+  padding: var(--lm-s1) var(--lm-s2); border-radius: var(--lm-r-s);
+  background: rgba(var(--lm-surface-rgb), 0.94); color: var(--lm-text);
+  box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.35), 0 0 0 1px var(--lm-line);
+  font-size: var(--lm-t-small); font-weight: 500; line-height: 1.3; white-space: nowrap;
+  pointer-events: none; z-index: 20;
+  opacity: 0; transition: opacity var(--lm-d-fast) var(--lm-ease-focus);
+}
+[data-tooltip]:hover::after { opacity: 1; transition-delay: 400ms; }
+[data-tooltip]:focus::after { opacity: 1; transition-delay: 0s; }
+/* Focused icon buttons grow; shrink the label back so its text keeps its size. */
+.lm-icon-button[data-tooltip]:focus::after, .lm-button[data-tooltip]:focus::after {
+  transform: translateX(-50%) scale(calc(1 / var(--lm-focus-scale)));
+}
+/* Buttons along the top of the player: the label goes below them. */
+.lm-player-top [data-tooltip]::after { bottom: auto; top: 100%; margin: var(--lm-s2) 0 0; transform-origin: 50% 0; }
+/* Buttons under a title's details: below them too, clear of the text above. */
+.lm-form-actions [data-tooltip]::after { bottom: auto; top: 100%; margin: var(--lm-s2) 0 0; transform-origin: 50% 0; }
+/* The last button on the right edge: align the label to its right side so it
+   stays on screen. */
+.lm-player-group:last-child > [data-tooltip]:last-child::after { left: auto; right: 0; transform: none; transform-origin: 100% 100%; }
+.lm-player-group:last-child > .lm-icon-button[data-tooltip]:last-child:focus::after { transform: scale(calc(1 / var(--lm-focus-scale))); }
+[data-form="touch"] [data-tooltip]::after { display: none; }
+
+/* ---------------------------------------------------------------- Volume */
+/* Mute button + a short horizontal slider (desktop only). The slider keeps a
+   fixed width (animating width would be a layout animation). */
+.lm-volume { display: flex; align-items: center; margin-right: var(--lm-s2); }
+.lm-volume-slider { width: 5.5rem; margin-left: var(--lm-s1); cursor: pointer; outline: none; border-radius: var(--lm-r-pill); }
+.lm-volume-slider:focus { box-shadow: none; }
+.lm-volume-hit { padding: var(--lm-s3) var(--lm-s2); touch-action: none; }
+.lm-volume-track { position: relative; height: 0.25rem; border-radius: var(--lm-r-pill); background: rgba(255, 255, 255, 0.24); }
+.lm-volume-level { position: absolute; top: 0; left: 0; bottom: 0; border-radius: var(--lm-r-pill); background: #fff; }
+.lm-volume-thumb {
+  position: absolute; top: 50%;
+  width: 0.75rem; height: 0.75rem; margin: -0.375rem 0 0 -0.375rem;
+  border-radius: 50%; background: #fff;
+  opacity: 0; transition: opacity var(--lm-d-fast) var(--lm-ease-focus);
+}
+.lm-volume-slider:hover .lm-volume-thumb, .lm-volume-dragging .lm-volume-thumb { opacity: 1; }
+.lm-volume-slider:focus .lm-volume-thumb { opacity: 1; box-shadow: 0 0 0 0.25rem rgba(var(--lm-accent-rgb), 0.55); }
+.lm-volume-slider:focus .lm-volume-level { background: var(--lm-accent); }
+
+/* ------------------------------------------------------------- Dragging */
+/* Full-window layer that follows a pointer drag (drag.rs). Exists only during
+   a drag; top/left/right/bottom instead of inset for Chromium 68. */
+.lm-drag-catcher { position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 1000; touch-action: none; background: transparent; }
+
+/* ------------------------------------------------------- Server dashboard */
+/* Overview, Tasks, Logs and Plugins tabs (screens/admin/). Single column,
+   readable at 52rem like the rest of the Server screen; no flex gap
+   (Chromium 68), spacing comes from margins. */
+.lm-admin-tabs { margin-bottom: var(--lm-s3); }
+/* Seventeen tabs wrap to six rows on a phone: one row that scrolls sideways
+   instead (as the top nav does on touch). TV and desktop keep wrapping, so
+   every tab stays in reach of the remote without hidden ones. */
+[data-form="touch"] .lm-admin-tabs {
+  flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+  margin-left: calc(-1 * var(--lm-safe-x)); margin-right: calc(-1 * var(--lm-safe-x));
+  padding: 0 var(--lm-safe-x) var(--lm-s1);
+}
+[data-form="touch"] .lm-admin-tabs::-webkit-scrollbar { display: none; }
+[data-form="touch"] .lm-admin-tabs .lm-nav-item { flex: 0 0 auto; }
+.lm-admin-banner { margin-top: 0; }
+.lm-admin-banner .lm-button { flex: 0 0 auto; margin-left: var(--lm-s3); }
+.lm-admin-section { margin: 0 0 var(--lm-s6); }
+.lm-admin-section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--lm-s2); }
+.lm-admin-section-head .lm-row-title { margin: 0; }
+.lm-admin-section-head .lm-button { flex: 0 0 auto; margin-left: var(--lm-s3); }
+.lm-admin-server-name { margin: 0 0 var(--lm-s1); font-size: var(--lm-t-title); font-weight: 600; overflow-wrap: anywhere; }
+.lm-admin-server .lm-form-actions { margin-top: var(--lm-s3); }
+.lm-admin-intro { margin: 0 0 var(--lm-s4); }
+.lm-admin-mini-row { padding: var(--lm-s3) 0; border-top: 1px solid var(--lm-line); }
+.lm-admin-mini-row .lm-admin-title { margin-top: 0; }
+
+/* Drives: one card per disk, a meter for space used, then its folders. */
+.lm-admin-drive { padding: var(--lm-s4) 0; border-top: 1px solid var(--lm-line); }
+.lm-admin-drive .lm-admin-card-head { justify-content: space-between; }
+.lm-admin-drive-name { overflow-wrap: anywhere; }
+.lm-meter { position: relative; display: block; height: 0.375rem; margin: var(--lm-s2) 0 var(--lm-s3); border-radius: var(--lm-r-pill); background: var(--lm-skeleton); overflow: hidden; }
+.lm-meter-fill { display: block; height: 100%; border-radius: var(--lm-r-pill); background: var(--lm-accent); }
+.lm-meter[data-full="true"] .lm-meter-fill { background: var(--lm-error); }
+.lm-admin-folders { margin: 0; }
+.lm-admin-folder { display: flex; align-items: baseline; padding: var(--lm-s1) 0; font-size: var(--lm-t-small); }
+.lm-admin-folder dt { flex: 0 0 9rem; color: var(--lm-text-2); }
+.lm-admin-folder dd { flex: 1 1 auto; min-width: 0; margin: 0; color: var(--lm-text-3); overflow-wrap: anywhere; }
+[data-form="touch"] .lm-admin-folder { display: block; }
+[data-form="touch"] .lm-admin-folder dd { margin-top: 0.1rem; }
+.lm-admin-path { overflow-wrap: anywhere; }
+
+/* Tasks */
+/* Text on the left, Run now / Stop on the right; stacked on phones. */
+.lm-admin-task { display: flex; align-items: center; }
+.lm-admin-task-body { flex: 1 1 auto; min-width: 0; }
+.lm-admin-task-actions { flex: 0 0 auto; margin-left: var(--lm-s4); }
+.lm-admin-task-actions .lm-button { margin: 0; }
+[data-form="touch"] .lm-admin-task { display: block; }
+[data-form="touch"] .lm-admin-task-actions { margin: var(--lm-s3) 0 0; }
+.lm-admin-task-name { min-width: 0; overflow-wrap: anywhere; }
+.lm-admin-task-desc { margin-top: var(--lm-s1); }
+.lm-admin-task .lm-admin-progress { margin: var(--lm-s3) 0 0; }
+.lm-admin-plugin .lm-form-actions, .lm-admin-package .lm-form-actions, .lm-admin-repo .lm-form-actions { margin-top: var(--lm-s3); }
+.lm-admin-package .lm-form-actions, .lm-admin-repo .lm-form-actions { display: flex; flex-wrap: wrap; align-items: center; }
+.lm-admin-package .lm-form-actions .lm-hint { margin: 0 0 var(--lm-s2); }
+
+/* Clickable list rows (log files). */
+.lm-admin-row { display: flex; align-items: baseline; justify-content: space-between; padding: var(--lm-s3) var(--lm-s2); margin: 0 calc(-1 * var(--lm-s2)); border-top: 1px solid var(--lm-line); border-radius: var(--lm-r-s); cursor: pointer; }
+.lm-admin-row:hover, .lm-admin-row:focus { background: rgba(var(--lm-surface-rgb), 0.6); }
+.lm-admin-row-main { min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lm-admin-row-side { flex: 0 0 auto; margin-left: var(--lm-s3); color: var(--lm-text-3); font-size: var(--lm-t-small); font-variant-numeric: tabular-nums; }
+
+/* Log viewer: a toolbar, then entries in their own scroll box (the page
+   stays put while Up/Down scroll the log on a remote). */
+.lm-admin-log-head { display: flex; align-items: center; flex-wrap: wrap; margin-bottom: var(--lm-s3); }
+.lm-admin-log-head .lm-button { margin-right: var(--lm-s4); }
+.lm-admin-log-name { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.lm-admin-log-search { max-width: 30rem; }
+.lm-admin-log-search .lm-field { margin-bottom: var(--lm-s3); }
+.lm-admin-log-toggles { display: flex; flex-wrap: wrap; }
+.lm-toggle-chip { display: inline-flex; align-items: center; }
+.lm-toggle-chip .lm-switch { margin-right: var(--lm-s2); }
+.lm-toggle-chip[aria-pressed="true"] { color: var(--lm-text); border-color: rgba(var(--lm-accent-rgb), 0.5); }
+.lm-switch-small { width: 1.75rem; height: 1rem; }
+.lm-switch-small::after { top: 0.0625rem; left: 0.0625rem; width: 0.75rem; height: 0.75rem; }
+.lm-switch-small[data-on="true"]::after { transform: translateX(0.75rem); }
+.lm-reading { display: block; margin-top: var(--lm-s2); border-radius: var(--lm-r-m); }
+.lm-reading:focus { box-shadow: var(--lm-focus-ring); outline: none; }
+.lm-reading-box { max-height: 65vh; overflow: auto; }
+[data-form="tv"] .lm-reading-box { max-height: 55vh; }
+.lm-log {
+  padding: var(--lm-s2) var(--lm-s3);
+  border: 1px solid var(--lm-line); border-radius: var(--lm-r-m); background: rgba(var(--lm-surface-rgb), 0.55);
+}
+.lm-log-entry {
+  margin: 0; padding: var(--lm-s1) 0; border-bottom: 1px solid var(--lm-line);
+  font-family: Consolas, "SF Mono", Menlo, "DejaVu Sans Mono", monospace; font-size: var(--lm-t-small); line-height: 1.45;
+  color: var(--lm-text-2); white-space: pre;
+}
+.lm-log-entry:last-child { border-bottom: 0; }
+.lm-log-wrap .lm-log-entry { white-space: pre-wrap; overflow-wrap: anywhere; }
+.lm-log-entry[data-level="warning"] { color: var(--lm-text); }
+.lm-log-entry[data-level="error"] { color: var(--lm-error); }
+
+/* Plugins */
+.lm-admin-subtabs { margin-bottom: var(--lm-s3); }
+.lm-admin-plugin { display: flex; align-items: flex-start; }
+/* Plugin images are about 16:9; width + height, no aspect-ratio (Chromium 68). */
+.lm-admin-plugin-art { flex: 0 0 auto; width: 6rem; height: 3.375rem; margin-right: var(--lm-s4); border-radius: var(--lm-r-s); overflow: hidden; background: var(--lm-skeleton); }
+.lm-admin-plugin-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.lm-admin-plugin-body { flex: 1 1 auto; min-width: 0; }
+.lm-admin-plugin-desc { margin: var(--lm-s1) 0 0; color: var(--lm-text-2); font-size: var(--lm-t-small); overflow-wrap: anywhere; }
+.lm-admin-update { margin: var(--lm-s2) 0 0; color: var(--lm-accent); font-size: var(--lm-t-small); font-weight: 600; }
+[data-form="touch"] .lm-admin-plugin-art { width: 4rem; height: 2.25rem; margin-right: var(--lm-s3); }
+.lm-admin-search { max-width: 30rem; }
+.lm-admin-warning { color: var(--lm-text); }
+.lm-admin-changelog {
+  max-height: 10rem; overflow: auto; padding: var(--lm-s2) var(--lm-s3);
+  border: 1px solid var(--lm-line); border-radius: var(--lm-r-s);
+  font-family: inherit; font-size: var(--lm-t-small); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.lm-admin-repo-add { max-width: 34rem; margin-top: var(--lm-s5); }
+
+/* Pick something: the dialog's pick, and the Home tile. */
+.lm-pick { display: flex; align-items: flex-start; margin: 0 var(--lm-s2) var(--lm-s3); }
+.lm-pick-art { flex: 0 0 8rem; margin-right: var(--lm-s4); border-radius: var(--lm-r-m); overflow: hidden; }
+.lm-pick-body { flex: 1 1 auto; min-width: 0; }
+.lm-pick-title { margin: 0 0 var(--lm-s1); font-size: var(--lm-t-title, 1.25rem); overflow-wrap: anywhere; }
+.lm-pick-facts { margin: 0 0 var(--lm-s2); color: var(--lm-text-2); font-size: var(--lm-t-small); }
+.lm-pick-overview {
+  margin: 0; color: var(--lm-text-2); font-size: var(--lm-t-small); line-height: 1.45;
+  display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden;
+}
+[data-form="touch"] .lm-pick { display: block; }
+[data-form="touch"] .lm-pick-art { width: 7rem; margin: 0 0 var(--lm-s3); }
+/* No artwork, so the 16:9 shape comes from padding like the library art's
+   (no aspect-ratio on Chromium 68). */
+.lm-pick-tile { position: relative; padding-top: 56.25%; background: rgba(var(--lm-accent-rgb), 0.12); }
+.lm-pick-icon { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: flex; color: var(--lm-accent); }
+.lm-pick-icon .lm-icon { width: 2rem; height: 2rem; }
+
+/* A page or list with nothing in it, or that couldn't be loaded. */
+.lm-empty-state { display: flex; flex-direction: column; align-items: flex-start; max-width: 34rem; padding: 12vh 0 var(--lm-s6); }
+.lm-empty-state h2 { margin: 0; font-size: var(--lm-t-title); font-weight: 650; line-height: 1.2; }
+.lm-empty-state p { margin: var(--lm-s2) 0 0; color: var(--lm-text-2); font-size: var(--lm-t-body); line-height: 1.45; }
+.lm-empty-icon { display: inline-flex; margin: 0 0 var(--lm-s4) -0.2rem; color: var(--lm-text-3); }
+.lm-empty-icon .lm-icon { width: 2.5rem; height: 2.5rem; }
+/* Inside a page that has its own heading and tabs. */
+.lm-requests .lm-empty-state, .lm-admin .lm-empty-state { padding-top: var(--lm-s6); }
+
+/* Genres on the empty Search page: the brand's green and amber, taken around
+   through their neighbors. Dark enough for white letters in every theme. */
+.lm-search-genre-tiles { display: flex; flex-wrap: wrap; margin: 0 calc(-1 * var(--lm-s2)); }
+.lm-search-genre-cell { width: 25%; padding: var(--lm-s2); }
+.lm-search-genre-tile { position: relative; display: flex; align-items: flex-end; height: 5.5rem; padding: var(--lm-s3) var(--lm-s4); border-radius: var(--lm-r-m); color: #f6f4ef; cursor: pointer; transition: transform var(--lm-d-med) var(--lm-ease-focus); }
+.lm-search-genre-tile:focus { transform: scale(var(--lm-focus-scale)); z-index: 1; }
+.lm-search-genre-wash { position: absolute; top: 0; right: 0; bottom: 0; left: 0; border-radius: inherit; background: #1f4a3d; }
+.lm-search-genre-wash[data-tone="1"] { background: #6a4a1c; }
+.lm-search-genre-wash[data-tone="2"] { background: #234a5c; }
+.lm-search-genre-wash[data-tone="3"] { background: #6b3527; }
+.lm-search-genre-wash[data-tone="4"] { background: #3d5122; }
+.lm-search-genre-wash[data-tone="5"] { background: #4a3560; }
+.lm-search-genre-wash[data-tone="6"] { background: #1d5250; }
+.lm-search-genre-wash[data-tone="7"] { background: #66304a; }
+.lm-search-genre-name { position: relative; font-size: var(--lm-t-head); font-weight: 650; line-height: 1.2; }
+@media (max-width: 1100px) { .lm-search-genre-cell { width: 33.333%; } }
+[data-form="touch"] .lm-search-genre-cell { width: 50%; }
+[data-form="touch"] .lm-search-genre-tile { height: 4.5rem; padding: var(--lm-s3); }
+@media (min-width: 640px) { [data-form="touch"] .lm-search-genre-cell { width: 33.333%; } }
+
+.lm-accounts { max-width: 42rem; }
+/* One line to swipe through, instead of a second row for the last button. */
+[data-form="touch"] .lm-toolbar, [data-form="touch"] .lm-search-chips {
+  flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: none;
+  /* The page's own side margin on phones, as for the rows. Any wider and the
+     whole page could slide sideways. */
+  margin-left: calc(-1 * var(--lm-s4)); margin-right: calc(-1 * var(--lm-s4)); padding: 0 var(--lm-s4);
+}
+[data-form="touch"] .lm-toolbar::-webkit-scrollbar, [data-form="touch"] .lm-search-chips::-webkit-scrollbar { display: none; }
+[data-form="touch"] .lm-toolbar > *, [data-form="touch"] .lm-search-chips > * { flex: 0 0 auto; }
+
+/* ---------------------------------------------------------------- Screen saver */
+.lm-saver { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 90; background: #000; animation: lm-fade-in 900ms linear; }
+.lm-saver:focus { box-shadow: none; }
+.lm-saver-catch { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 91; cursor: none; }
+.lm-saver-picture { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 1600ms linear; }
+.lm-saver-picture[data-shown="true"] { opacity: 0.72; }
+.lm-saver-title {
+  position: absolute; bottom: var(--lm-safe-y); display: flex; flex-direction: column;
+  font-size: var(--lm-t-title); font-weight: 650; text-shadow: 0 0.1rem 0.75rem rgba(0, 0, 0, 0.8);
+  animation: lm-fade-in 1600ms linear;
+}
+.lm-saver-title[data-side="left"] { left: var(--lm-safe-x); align-items: flex-start; }
+.lm-saver-title[data-side="right"] { right: var(--lm-safe-x); align-items: flex-end; }
+.lm-saver-title img { max-width: 18rem; max-height: 6rem; }
+.lm-saver-clock { margin-top: var(--lm-s3); font-size: var(--lm-t-head); font-weight: 500; color: rgba(255, 255, 255, 0.8); font-variant-numeric: tabular-nums; }

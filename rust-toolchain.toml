@@ -1,0 +1,13 @@
+# Pinned Rust toolchain. rustup reads this automatically, so every contributor
+# and every CI job builds with exactly the same compiler (reproducible builds,
+# no "works on my machine"). Bump deliberately in its own `build(deps)` commit.
+[toolchain]
+channel = "1.99.0"
+components = ["rustfmt", "clippy"]
+targets = [
+    "wasm32-unknown-unknown",   # webOS, Tizen, Fire TV Vega (Dioxus web/WASM)
+    "aarch64-linux-android",    # Android TV / Google TV / Fire TV / phones (64-bit ARM)
+    "armv7-linux-androideabi",  # older 32-bit Android TV boxes and Fire TV sticks
+    "x86_64-linux-android",     # Android emulator
+]
+profile = "minimal"

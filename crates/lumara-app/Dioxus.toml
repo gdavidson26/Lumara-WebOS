@@ -1,0 +1,13 @@
+# Dioxus CLI (`dx`) configuration for the Lumara app.
+[application]
+name = "lumara"
+default_platform = "web"
+out_dir = "dist"
+asset_dir = "assets"
+
+[web.app]
+title = "Lumara"
+
+[web.watcher]
+reload_html = true
+watch_path = ["src", "../lumara-ui/src", "../lumara-ui/assets"]

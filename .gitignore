@@ -1,0 +1,10 @@
+# Build output
+/target/
+/dist/
+
+# Secrets never belong here
+.env
+.env.*
+*.pem
+*.key
+*.p12

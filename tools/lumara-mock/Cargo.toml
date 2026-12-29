@@ -1,0 +1,23 @@
+[package]
+name = "lumara-mock"
+description = "Mock Jellyfin server for Lumara development and tests (fixture libraries, generated artwork with BlurHash, password and Quick Connect sign-in). Never shipped."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+lumara-core = { workspace = true }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync"] }
+tower = { version = "0.5", default-features = false, features = ["util"] }
+tower-http = { version = "0.6", default-features = false, features = ["cors"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+blurhash = "0.2"
+url = { workspace = true }
+
+[lints]
+workspace = true

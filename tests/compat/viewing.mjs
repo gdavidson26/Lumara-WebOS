@@ -1,0 +1,911 @@
+// The things a person sets or presses while watching on a TV: languages,
+// subtitle timing, the sleep timer, the remote's color buttons and "Still
+// watching?". Also Back returning to the poster that was opened, and how the
+// Home banner changes from one title to the next, and the patch notes after an
+// update.
+//
+// The TV is played by desktop Chrome with LG's user agent and stand-ins for
+// LG's system object and `video.audioTracks`, like tracks.mjs. Nothing here can
+// tell what is heard: the sample clip is silent and Chrome runs muted.
+//
+// Start the mock server first, then run this:
+//   cargo xtask mock-server --port 8096
+//   node tests/compat/viewing.mjs <chrome-executable> [--mock URL] [--shots DIR]
+//        [--only RUN]
+//
+// Exit code 0 = pass. Prints one line per check.
+import { spawn } from 'node:child_process';
+import { createServer, request as ask } from 'node:http';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { freePort, openBrowser, sleep } from './devtools.mjs';
+import { driver } from './drive.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const args = process.argv.slice(2);
+const option = (name, otherwise) => {
+  const at = args.indexOf(name);
+  return at >= 0 ? args.splice(at, 2)[1] : otherwise;
+};
+const mock = option('--mock', 'http://127.0.0.1:8096');
+const shots = option('--shots', '');
+// Only one of the runs, by name ("banner").
+const only = option('--only', '');
+const [chrome] = args;
+if (!chrome) {
+  console.error('usage: node viewing.mjs <chrome-executable> [--mock URL] [--shots DIR] [--only RUN]');
+  process.exit(2);
+}
+const clip = readFileSync(join(here, '..', '..', 'tools', 'lumara-mock', 'media', 'clip.mp4'));
+const TV = 'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/68.0.3440.106 Safari/537.36 WebAppManager';
+const [RED, GREEN, YELLOW, BLUE] = [403, 404, 405, 406];
+
+// English and French sound; French and English text subtitles.
+const TRACKS = [
+  { Index: 1, Type: 'Audio', Codec: 'aac', Channels: 2, Language: 'eng', DisplayTitle: 'English', IsDefault: true },
+  { Index: 2, Type: 'Audio', Codec: 'aac', Channels: 2, Language: 'fre', DisplayTitle: 'French' },
+  { Index: 3, Type: 'Subtitle', Codec: 'subrip', Language: 'fre', DisplayTitle: 'French', IsTextSubtitleStream: true, DeliveryUrl: '/test-subtitles/3.vtt' },
+  { Index: 4, Type: 'Subtitle', Codec: 'subrip', Language: 'eng', DisplayTitle: 'English', IsTextSubtitleStream: true, DeliveryUrl: '/test-subtitles/4.vtt' },
+];
+// A line for every half second, naming the moment it belongs to.
+const vtt = 'WEBVTT\n\n' + Array.from({ length: 24 }, (_, i) => {
+  const at = (n) => `00:00:${String(Math.floor(n / 2)).padStart(2, '0')}.${n % 2 ? '500' : '000'}`;
+  return `${at(i)} --> ${at(i + 1)}\nline ${i / 2}\n`;
+}).join('\n');
+
+const standIn = (settings) => `
+  window.webOSSystem = { platformBack: function () {}, deviceInfo: '{"screenWidth":3840,"screenHeight":2160}' };
+  if (!localStorage.getItem('lumara.settings.v1')) localStorage.setItem('lumara.settings.v1', ${JSON.stringify(JSON.stringify(settings))});
+  Object.defineProperty(HTMLMediaElement.prototype, 'audioTracks', { get: function () {
+    if (this.__for !== this.src) {
+      this.__for = this.src;
+      this.__list = ['en', 'fr'].map(function (l, i) { return { language: l, enabled: i === 0 }; });
+    }
+    return this.__list; } });`;
+const choices = (values) => ({ version: 1, layers: { global: Object.fromEntries(
+  Object.entries(values).map(([id, value]) => [id, { type: 'choice', value }])) } });
+
+const port = await freePort();
+const server = spawn(process.execPath, [join(here, 'serve.mjs'), join(here, '..', '..', 'target', 'lumara-tv', 'dist'), String(port)], { stdio: 'ignore' });
+let failed = false;
+const check = (name, ok, detail) => { if (!ok) failed = true; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${detail}`); };
+
+// The mock server behind a door that can hold pictures back: a real server takes
+// seconds over ones it hasn't prepared yet, and the browser has only six
+// connections to it.
+const holding = { on: false, now: new Set(), most: 0 };
+const slow = createServer((req, res) => {
+  if (holding.on && /\/Images\//.test(req.url)) {
+    holding.now.add(res);
+    holding.most = Math.max(holding.most, holding.now.size);
+    res.on('close', () => holding.now.delete(res));
+    return;
+  }
+  const on = ask(mock + req.url, { method: req.method, headers: req.headers }, (got) => {
+    res.writeHead(got.statusCode, got.headers);
+    got.pipe(res);
+  });
+  on.on('error', () => res.destroy());
+  req.pipe(on);
+});
+await new Promise((ready) => slow.listen(0, '127.0.0.1', ready));
+
+// The mock server with a Companion plugin that has Seerr: enough for Discover's
+// genres, networks and studios. The last name is as long as translations get.
+const GENRES = ['Action', 'Action & Adventure', 'Animation', 'Comedy', 'Documentary', 'Science Fiction', 'Programas de entrevistas y variedades'];
+const named = (list) => list.map((Name, i) => ({ Id: i + 1, Name }));
+const plugin = {
+  'Requests/Features': { Seerr: true, Linked: true },
+  'Requests/Genres/movie': named(GENRES),
+  'Requests/Genres/tv': named(GENRES),
+  'Requests/Companies/network': named(['Channel 4', 'A network without a logo']),
+  'Requests/Companies/studio': named(['A studio without a logo']),
+  Watchlist: [],
+  'Requests/Quota': { Movie: { Limit: 5, Days: 7, Used: 1, Remaining: 4 }, Tv: { Limit: 0 } },
+};
+// One film that isn't in the library, as the plugin describes it before and
+// after someone asks for it.
+const film = { MediaType: 'movie', TmdbId: 900, Title: 'The Quiet Harbor', Year: 2026, Overview: 'A harbor.', Status: 'unknown', Status4k: 'unknown' };
+const titlePage = (asked) => ({ Item: { ...film, Status: asked ? 'processing' : 'unknown' }, Tagline: '', Genres: ['Drama'], Runtime: 112,
+  Companies: [], CompanyLinks: [], Seasons: [], Cast: [], CanRequest: !asked, CanRequest4k: false, OnWatchlist: false, OpenIssues: 0,
+  Requests: asked ? [{ ...film, Id: 1, Status: 'pending', MediaStatus: 'pending', Is4k: false, Seasons: [], RequestedBy: 'demo', Mine: true,
+    Created: '2026-12-28T17:12:36Z', CanApprove: false, CanCancel: true }] : [] });
+plugin['Requests/Title/movie/900'] = titlePage(false);
+const seerr = createServer((req, res) => {
+  const path = (/^\/Lumara\/([^?]*)/.exec(req.url) || [])[1];
+  if (path === 'Requests/1/cancel') {
+    if (req.method === 'POST') { plugin['Requests/Title/movie/900'] = titlePage(false); plugin.canceled = (plugin.canceled || 0) + 1; }
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*, Authorization' });
+    return res.end(JSON.stringify({ Ok: true, Message: 'Request withdrawn.' }));
+  }
+  if (path === 'Requests' && req.method === 'POST') {
+    plugin['Requests/Title/movie/900'] = titlePage(true);
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+    return res.end(JSON.stringify({ Ok: true, Message: 'Requested.' }));
+  }
+  if (path && req.method === 'GET' && (path in plugin || path.startsWith('Requests/Discover'))) {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+    return res.end(JSON.stringify(plugin[path] || { Page: 1, TotalPages: 1, Results: [] }));
+  }
+  const on = ask(mock + req.url, { method: req.method, headers: req.headers }, (got) => {
+    res.writeHead(got.statusCode, got.headers);
+    got.pipe(res);
+  });
+  on.on('error', () => res.destroy());
+  req.pipe(on);
+});
+await new Promise((ready) => seerr.listen(0, '127.0.0.1', ready));
+
+// Subtitles from a provider, as Jellyfin lists them, and the track the server
+// adds after downloading one. It sorts first, so the others' numbers move.
+const PROVIDED = [
+  { Id: 'os_srt-spa-2', Name: 'Big.Film.WEB', ProviderName: 'Open Subtitles', DownloadCount: 9000, MachineTranslated: true },
+  { Id: 'os_srt-spa-1', Name: 'Big.Film.2008.1080p.BluRay.x264-A.Very.Long.Release.Name.That.Goes.On', ProviderName: 'Open Subtitles', DownloadCount: 1200, IsHashMatch: true },
+];
+const ADDED = { Type: 'Subtitle', Codec: 'subrip', Language: 'spa', DisplayTitle: 'Spanish', IsExternal: true, IsTextSubtitleStream: true };
+
+// A film whose sound has to be converted, and what the server says about it
+// (as Jellyfin 12.4 does).
+const HEAVY = { Index: 1, Type: 'Audio', Codec: 'truehd', Channels: 8, BitRate: 4500000, Language: 'eng', DisplayTitle: 'English - Dolby TrueHD', IsDefault: true };
+const CONVERTING = [{ Id: 's', DeviceId: 'd', TranscodingInfo: { AudioCodec: 'aac', VideoCodec: 'h264', Container: 'ts', IsVideoDirect: true, IsAudioDirect: false,
+  Bitrate: 4390000, Width: 1280, Height: 720, AudioChannels: 6, TranscodeReasons: ['AudioCodecNotSupported'] } }];
+
+// `about.converted`: only the film's sound is converted. `about.hdr`: the film is HDR. `about.provider`: the server can fetch
+// subtitles, and this account may ask it to.
+async function run(kind, settings, steps, at = mock, about = {}) {
+  if (only && only !== kind) return;
+  const result = { step: 'start' };
+  const errors = [];
+  const asked = []; // every request for a way to play
+  const browser = await openBrowser(chrome, ['--autoplay-policy=no-user-gesture-required', '--mute-audio', '--window-size=1920,1080']);
+  try {
+    const { send, evaluate, on } = browser;
+    const drive = driver(browser, result);
+    on('Runtime.exceptionThrown', (p) => errors.push(p.exceptionDetails.text));
+    const answer = (requestId, type, body, code = 200, more = []) => send('Fetch.fulfillRequest', { requestId, responseCode: code,
+      responseHeaders: [{ name: 'Content-Type', value: type }, { name: 'Access-Control-Allow-Origin', value: '*' },
+        { name: 'Access-Control-Allow-Headers', value: '*, Authorization' }, ...more],
+      body: Buffer.from(body).toString('base64') });
+    on('Fetch.requestPaused', async ({ requestId, request, responseStatusCode }) => {
+      // A server that lists a logo whose file is gone.
+      if (about.provider && /\/Images\/Logo/.test(request.url)) return answer(requestId, 'text/plain', '', 404);
+      // Reading a track out of a film for the first time takes a server a while.
+      if (about.provider && /test-subtitles\/4/.test(request.url) && !about.read) { about.read = true; await sleep(2600); }
+      if (/test-subtitles/.test(request.url)) return answer(requestId, 'text/vtt', vtt);
+      if (/RemoteSearch\/Subtitles/.test(request.url)) {
+        if (request.method === 'OPTIONS') return answer(requestId, 'text/plain', '');
+        (about.searched = about.searched || []).push(`${request.method} ${new URL(request.url).pathname}`);
+        if (request.method === 'GET') return answer(requestId, 'application/json', JSON.stringify(/\/spa$/.test(request.url) ? PROVIDED : []));
+        // Downloading takes the server a moment after it has answered.
+        setTimeout(() => { about.added = true; }, 1200);
+        return answer(requestId, 'text/plain', '', 204);
+      }
+      if (/\/Sessions\?/.test(request.url)) {
+        if (request.method === 'GET') about.told = (about.told || 0) + 1;
+        return answer(requestId, 'application/json', request.method === 'GET' ? JSON.stringify(CONVERTING) : '');
+      }
+      const tracks = about.converted ? [HEAVY] : about.added
+        ? [...TRACKS.slice(0, 2), { ...ADDED, Index: 3, DeliveryUrl: '/test-subtitles/3.vtt' }, ...TRACKS.slice(2).map((s) => ({ ...s, Index: s.Index + 1 }))]
+        : TRACKS;
+      // The mock server doesn't say what an account may do.
+      if (/\/Users\/Me$/.test(request.url) && request.method === 'GET') {
+        return answer(requestId, 'application/json', JSON.stringify({ Policy: { EnableSubtitleManagement: true } }));
+      }
+      if (about.provider && /\/(Users\/Me|Items\/m-bbb)(\?|$)/.test(request.url)) {
+        if (request.method === 'OPTIONS' || responseStatusCode !== 200) return send('Fetch.continueRequest', { requestId });
+        const got = (await send('Fetch.getResponseBody', { requestId })).result;
+        const body = JSON.parse(got.base64Encoded ? Buffer.from(got.body, 'base64').toString() : got.body);
+        body.MediaStreams = tracks;
+        return answer(requestId, 'application/json', JSON.stringify(body));
+      }
+      if (/\/PlaybackInfo/.test(request.url)) {
+        if (request.method === 'OPTIONS' || responseStatusCode !== 200) return send('Fetch.continueRequest', { requestId });
+        asked.push(JSON.parse(request.postData || '{}'));
+        const got = (await send('Fetch.getResponseBody', { requestId })).result;
+        const body = JSON.parse(got.base64Encoded ? Buffer.from(got.body, 'base64').toString() : got.body);
+        const source = body.MediaSources[0];
+        source.MediaStreams = source.MediaStreams.filter((s) => s.Type === 'Video').concat(tracks);
+        if (about.hdr) Object.assign(source.MediaStreams[0], { VideoRange: 'HDR', VideoRangeType: 'HDR10', BitDepth: 10, Codec: 'hevc', Profile: 'Main 10' });
+        Object.assign(source, { SupportsDirectPlay: true, SupportsDirectStream: true, Container: 'mp4', TranscodingUrl: undefined,
+          DefaultAudioStreamIndex: 1, DefaultSubtitleStreamIndex: undefined });
+        if (about.converted) {
+          Object.assign(source.MediaStreams[0], { BitRate: 62340000 });
+          Object.assign(source, { SupportsDirectPlay: false, Container: 'mkv', Bitrate: 66840000, TranscodingSubProtocol: 'hls', TranscodingContainer: 'ts',
+            TranscodingUrl: '/videos/m-bbb/stream?static=true&VideoCodec=h264&AudioCodec=aac&VideoBitrate=199360000&AudioBitrate=640000&TranscodeReasons=AudioCodecNotSupported' });
+        }
+        return answer(requestId, 'application/json', JSON.stringify(body));
+      }
+      const range = /bytes=(\d+)-(\d*)/.exec(request.headers.Range || request.headers.range || 'bytes=0-');
+      const from = Number(range[1]);
+      const to = range[2] ? Number(range[2]) : clip.length - 1;
+      return answer(requestId, 'video/mp4', clip.subarray(from, to + 1), 206,
+        [{ name: 'Accept-Ranges', value: 'bytes' }, { name: 'Content-Range', value: `bytes ${from}-${to}/${clip.length}` }]);
+    });
+    for (const domain of ['Page', 'Runtime', 'Network']) await send(`${domain}.enable`);
+    await send('Fetch.enable', { patterns: [
+      { urlPattern: '*/PlaybackInfo*', requestStage: 'Response' }, { urlPattern: '*/stream?*static=true*' }, { urlPattern: '*test-subtitles*' },
+      { urlPattern: '*/Sessions?deviceId=*' },
+      ...(about.provider ? [{ urlPattern: '*RemoteSearch/Subtitles*' }, { urlPattern: '*/Users/Me*', requestStage: 'Response' }, { urlPattern: '*/Items/m-bbb*', requestStage: 'Response' }] : [])] });
+    await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
+    await send('Emulation.setUserAgentOverride', { userAgent: TV });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: standIn(settings) });
+    await send('Page.navigate', { url: `http://127.0.0.1:${port}/index.html` });
+    await drive.signIn(at);
+    await drive.until('Home', `document.querySelectorAll('.lm-card').length > 6`);
+    // Keys as the TV sends them: a number, and a name only where there is one.
+    const key = async (code, name = 'Unidentified') => {
+      for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: name, windowsVirtualKeyCode: code });
+      await sleep(250);
+    };
+    const v = `document.querySelector('video.lm-player-video')`;
+    const text = (selector) => evaluate(`(document.querySelector(${JSON.stringify(selector)}) || {}).innerText || ''`);
+    await steps({ ...drive, send, v, key, text, asked, evaluate,
+      ok: () => key(13, 'Enter'), back: () => key(461), up: () => key(38, 'ArrowUp'), down: () => key(40, 'ArrowDown'), left: () => key(37, 'ArrowLeft'), right: () => key(39, 'ArrowRight'),
+      focused: () => evaluate(`document.activeElement.getAttribute('data-focus-id') || document.activeElement.tagName`),
+      playing: (step) => drive.until(step, `(function () { var v = ${v}; return v && v.currentTime > 0.3 && !v.paused && v.readyState > 2; })()`, 30000),
+      shot: async (name) => { if (shots) writeFileSync(join(shots, `${name}.png`), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64')); },
+      is: (name, good, detail) => check(`${kind}: ${name}`, good, detail) });
+    result.step = 'done';
+  } catch (e) {
+    errors.push(`${e.message} (${result.screen || result.step})`);
+  }
+  check(`${kind}: ran to the end`, result.step === 'done' && errors.length === 0, errors.join(' / ') || 'no script errors');
+  await browser.close();
+}
+
+const film2 = { hdr: true, provider: true };
+try {
+  await Promise.all([
+    run('player', choices({ 'playback.audio_language': 'fr', 'playback.subtitle_language': 'en', 'playback.subtitle_mode': 'always', 'tv.key_red': 'sleep' }),
+      async ({ v, key, text, asked, evaluate, until, playing, shot, focused, ok, back, down, is }) => {
+        await evaluate(`window.__lumaraGo('/play/m-bbb/0')`);
+        await playing('film playing');
+        const heard = await evaluate(`${v}.audioTracks.map(function (t) { return t.enabled ? 1 : 0; }).join('')`);
+        is('starts in the language that was set', heard === '01' && asked.length === 1, `${heard}, asked ${asked.length} time(s)`);
+        await until('subtitles', `/line/.test((document.querySelector('.lm-subs') || {}).innerText || '')`);
+        is('subtitles are on', true, await text('.lm-subs'));
+
+        await key(YELLOW);
+        is('yellow opens the subtitles menu', /Subtitles/.test(await text('.lm-player-menu')), (await text('.lm-player-menu')).replace(/\s+/g, ' '));
+        const marked = await text('.lm-player-menu [aria-checked="true"]');
+        is('the menu marks the English subtitles', /English/.test(marked), marked);
+        // Down past the tracks to the timing buttons, then OK on the last one.
+        for (let i = 0; i < 6 && !/sub-(earlier|later)/.test(await focused()); i++) await down();
+        is('the remote reaches the timing buttons', /sub-(earlier|later)/.test(await focused()), await focused());
+        if (/earlier/.test(await focused())) await key(39, 'ArrowRight');
+        for (let i = 0; i < 4; i++) await ok();
+        is('timing says what it is', /1 s/.test(await text('.lm-sub-timing-now')), await text('.lm-sub-timing-now'));
+        await shot('subtitle-timing');
+        await evaluate(`${v}.pause(); ${v}.currentTime = 5.2`);
+        await until('the later line', `(document.querySelector('.lm-subs') || {}).innerText.trim() === 'line 4'`);
+        is('a second later shows the line from a second ago', true, '5.2 s shows line 4');
+        await back();
+
+        await key(GREEN);
+        is('green opens the audio menu', /Audio/.test(await text('.lm-player-menu')) && /French/.test(await text('.lm-player-menu [aria-checked="true"]')), await text('.lm-player-menu [aria-checked="true"]'));
+        await back();
+        await key(RED);
+        await until('the sleep timer message', `/15 min/.test((document.querySelector('.lm-player-toast') || {}).innerText || '')`);
+        is('red sets the sleep timer', /15 min/.test(await text('.lm-player-toast')), await text('.lm-player-toast'));
+        is('the controls say when it ends and what is left', /Ends at .+15/.test(await text('.lm-player-ends')), await text('.lm-player-ends'));
+        const before = await evaluate(`document.querySelector('.lm-player').outerHTML.length`);
+        await key(BLUE);
+        is('blue does nothing until it is set', Math.abs(await evaluate(`document.querySelector('.lm-player').outerHTML.length`) - before) < 400, 'same screen');
+        await evaluate(`document.querySelector('[data-focus-id="player-sleep"]').click()`);
+        await until('sleep menu', `!!document.querySelector('[data-focus-id="player-sleep-end"]')`);
+        await shot('sleep-menu');
+        is('the sleep menu marks the choice', /15/.test(await text('.lm-player-menu [aria-checked="true"]')), await text('.lm-player-menu [aria-checked="true"]'));
+      }),
+
+    run('jumps', choices({ 'playback.seek_back': '5', 'playback.seek_step': '10', 'playback.controls_hide': '3' }),
+      async ({ v, evaluate, send, until, playing, focused, ok, key, shot, is }) => {
+        await evaluate(`window.__lumaraGo('/play/m-bbb/0')`);
+        await playing('film playing');
+        await until('the controls to hide', `document.querySelector('.lm-player').getAttribute('data-controls') === 'hidden'`);
+        await evaluate(`window.__seeks = 0; ${v}.addEventListener('seeking', function () { window.__seeks += 1; })`);
+        is('it plays on by itself for a while first', await evaluate(`${v}.currentTime`) > 3, String(await evaluate(`${v}.currentTime`)));
+        // Left held down for a second, the way a remote sends it.
+        const press = (type, more = {}) => send('Input.dispatchKeyEvent', { type, key: 'ArrowLeft', windowsVirtualKeyCode: 37, ...more });
+        await press('rawKeyDown');
+        await sleep(450);
+        for (let i = 0; i < 8; i++) { await press('rawKeyDown', { autoRepeat: true }); await sleep(70); }
+        await press('keyUp');
+        is('holding Left stays on the bar', await focused() === 'player-scrub', await focused());
+        await shot('jump');
+        await sleep(700);
+        const seeks = await evaluate(`window.__seeks`);
+        is('and jumps no more than twice', seeks >= 1 && seeks <= 2, `${seeks} jump(s)`);
+        is('to the start', await evaluate(`${v}.currentTime`) < 4, String(await evaluate(`${v}.currentTime`)));
+        await ok();
+        is('OK on the bar pauses', await evaluate(`${v}.paused`), await focused());
+        await ok();
+        await key(37, 'ArrowLeft');
+        is('the button names both steps', /5/.test(await evaluate(`document.querySelector('[data-focus-id="player-rewind"]').getAttribute('aria-label')`))
+          && /10/.test(await evaluate(`document.querySelector('[data-focus-id="player-forward"]').getAttribute('aria-label')`)), 'back 5, forward 10');
+      }),
+
+    // LG's player says "playing" a second before a resumed film moves. The
+    // stand-in holds the clock still for 1.5 s after that, as traced on TVs.
+    run('opening', choices({ 'playback.subtitle_language': 'en', 'playback.subtitle_mode': 'always' }),
+      async ({ evaluate, until, back, shot, is }) => {
+        await evaluate(`(function () {
+          var P = HTMLMediaElement.prototype, clock = Object.getOwnPropertyDescriptor(P, 'currentTime'), says = 0, at = 0;
+          window.__hold = 1500; window.__seen = [];
+          window.addEventListener('playing', function (e) { if (!says) { says = performance.now(); at = clock.get.call(e.target); } }, true);
+          Object.defineProperty(P, 'currentTime', { configurable: true, set: clock.set, get: function () {
+            return says && performance.now() - says < window.__hold ? at : clock.get.call(this); } });
+          (function look() {
+            var c = document.querySelector('.lm-player-opening');
+            if (c && says) window.__seen.push([Math.round(performance.now() - says), c.dataset.on === 'true' && getComputedStyle(c).opacity === '1',
+              !!document.querySelector('.lm-player-status .lm-spinner'), [].some.call(document.querySelectorAll('.lm-subs'), function (e) { return e.innerText.trim() && getComputedStyle(e).visibility !== 'hidden'; })]);
+            requestAnimationFrame(look); })();
+          window.__lumaraGo('/play/m-bbb/4'); })()`);
+        await until('the film to be said to play', 'window.__seen.length > 5');
+        await sleep(700);
+        await shot('opening');
+        is('the artwork stands in for the picture', await evaluate(`(function () { var a = document.querySelector('.lm-opening-art'), i = a && a.querySelector('.lm-opening-back');
+          return !!i && a.dataset.seen === 'true' && i.naturalWidth > 0; })()`), 'no artwork on the cover');
+        await until('the film to run', `window.__seen[window.__seen.length - 1][0] > 2700`);
+        const seen = JSON.parse(await evaluate('JSON.stringify(window.__seen)'));
+        const held = seen.filter((x) => x[0] > 60 && x[0] < 1450), after = seen.filter((x) => x[0] > 2400);
+        const gone = seen.find((x) => !x[1]);
+        is('dark until the film moves', held.length > 10 && held.every((x) => x[1]), `${held.filter((x) => !x[1]).length} of ${held.length} looks showed the still picture`);
+        is('one spinner that stays', held.every((x) => x[2]), `${held.filter((x) => !x[2]).length} of ${held.length} looks without it`);
+        is('no dialogue over the dark', held.every((x) => !x[3]), 'subtitles');
+        is('the picture comes as soon as it moves', gone && gone[0] >= 1450 && gone[0] < 2000, `uncovered ${gone && gone[0]} ms after "playing"`);
+        is('and stays', after.length > 5 && after.every((x) => !x[1] && !x[2] && x[3]), `${after.length} looks later`);
+        is('the artwork is put away', await evaluate(`!document.querySelector('.lm-opening-art')`), 'still there');
+        await back(); await back();
+      }),
+    run('converted', choices({}), async ({ evaluate, until, playing, text, focused, ok, back, down, click, shot, is }) => {
+      await evaluate(`window.__lumaraGo('/play/m-bbb/0')`);
+      await playing('film playing');
+      await click('player-info');
+      const rows = '.lm-player-info .lm-info-how';
+      const at = (sel) => evaluate(`Math.round(document.querySelector('${sel}').getBoundingClientRect().top - document.querySelector('.lm-player-info').getBoundingClientRect().top)`);
+      await until('what the server says', `/AAC/.test([].map.call(document.querySelectorAll('${rows}'), function (e) { return e.innerText; }).join())`, 6000);
+      const lines = JSON.parse(await evaluate(`JSON.stringify([].map.call(document.querySelectorAll('${rows}'), function (e) { return e.innerText + '|' + e.dataset.converted; }))`));
+      is('the picture is the original', lines[0] === 'Original · 62.3 Mbps|false', lines[0]);
+      is('the sound says what it becomes', lines[1] === 'Converted to AAC 5.1 · 640 kbps|true', lines[1]);
+      const box = JSON.parse(await evaluate(`(function (e) { var r = e.getBoundingClientRect(); return JSON.stringify({ top: r.top, bottom: r.bottom, over: e.scrollHeight - e.clientHeight, wide: e.scrollWidth - e.clientWidth }); })(document.querySelector('.lm-player-info'))`));
+      is('it fits on the screen', box.top >= 0 && box.bottom <= 1080 && box.wide <= 0, JSON.stringify(box));
+      await shot('converted-panel');
+      is('it opens at its top', await at('.lm-player-info .lm-info-row') > 0 && await focused() === 'player-info-keep', `${await at('.lm-player-info .lm-info-row')} px, ${await focused()}`);
+      await down();
+      await sleep(500);
+      is('and Down shows the rest', await focused() === 'player-info-close' && await at('[data-focus-id="player-info-close"]') + 40 < box.bottom - box.top, `${await focused()} ${await at('[data-focus-id="player-info-close"]')} px`);
+      await shot('converted-panel-end');
+      await until('the panel has the selection', `/player-info-/.test(document.activeElement.getAttribute('data-focus-id'))`, 4000);
+      if (await focused() !== 'player-info-keep') await evaluate(`document.querySelector('[data-focus-id="player-info-keep"]').focus()`);
+      await ok();
+      await back();
+      await until('the corner', `/AAC/.test((document.querySelector('.lm-player-stats') || {}).innerText || '')`, 8000);
+      await shot('converted-corner');
+      const corner = (await text('.lm-player-stats')).replace(/\s+/g, ' ');
+      is('the corner says the same', /Original · 62\.3 Mbps/.test(corner) && /Converted to AAC 5\.1 · 640 kbps/.test(corner), corner.slice(0, 200));
+    }, mock, { converted: true }),
+
+    // The bar and the buttons are one press apart. A thumb that slips must not
+    // throw the film forward, nor lose the button that was selected.
+    run('slips', choices({ 'playback.controls_hide': '3' }), async ({ v, send, evaluate, until, playing, focused, ok, back, up, down, left, right, shot, is }) => {
+      // Two presses `gap` ms apart, whatever the test itself takes.
+      const quick = async (first, second, gap = 90) => {
+        const press = ([code, name], type) => send('Input.dispatchKeyEvent', { type, key: name, windowsVirtualKeyCode: code });
+        await press(first, 'rawKeyDown'); await press(first, 'keyUp');
+        await sleep(gap);
+        await press(second, 'rawKeyDown'); await press(second, 'keyUp');
+        await sleep(300);
+      };
+      const [LEFT, UP, RIGHT, DOWN] = [[37, 'ArrowLeft'], [38, 'ArrowUp'], [39, 'ArrowRight'], [40, 'ArrowDown']];
+      const seeks = () => evaluate('window.__seeks');
+      await evaluate(`window.__lumaraGo('/play/m-bbb/0')`);
+      await playing('film playing');
+      await evaluate(`window.__seeks = 0; ${v}.addEventListener('seeking', function () { window.__seeks += 1; })`);
+      await until('Play selected', `document.activeElement.getAttribute('data-focus-id') === 'player-play'`, 5000);
+      for (let i = 0; i < 6 && await focused() !== 'player-audio'; i++) await right();
+      is('Right goes along the buttons', await focused() === 'player-audio', await focused());
+      await quick(RIGHT, UP);
+      is('Up right after Right stays on the buttons', await focused() === 'player-subs', await focused());
+      await up();
+      is('Up on its own goes to the bar', await focused() === 'player-scrub', await focused());
+      await down();
+      is('and Down back to the button it came from', await focused() === 'player-subs', await focused());
+      await quick(UP, RIGHT);
+      is('Right right after Up only selects the bar', await focused() === 'player-scrub' && await seeks() === 0, `${await focused()}, ${await seeks()} jump(s)`);
+      // The clip is 12 seconds and Right jumps 10: rewound before and after,
+      // or it ends and the player closes.
+      const rewind = async () => { await evaluate(`${v}.currentTime = 0.2`); await sleep(300); };
+      await rewind();
+      const start = await seeks();
+      await quick(RIGHT, DOWN);
+      is('Down right after Right stays on the bar', await focused() === 'player-scrub', await focused());
+      await until('the jump', `window.__seeks > ${start}`, 3000);
+      is('where Right does jump', true, `${await seeks() - start} jump(s)`);
+      await rewind();
+      const after = await seeks();
+      await down();
+      for (let i = 0; i < 6 && await focused() !== 'player-audio'; i++) await left();
+      await ok();
+      await until('the audio menu', `/player-track/.test(document.activeElement.getAttribute('data-focus-id'))`, 4000);
+      for (const step of [left, left, right, up, up, up, right]) await step();
+      is('the arrows stay in the menu', await evaluate(`!!document.activeElement.closest('.lm-player-menu')`), await focused());
+      await shot('slips-menu');
+      await back();
+      await sleep(300);
+      is('Back returns to the button that opened it', await focused() === 'player-audio', await focused());
+      await until('the controls to hide', `document.querySelector('.lm-player').getAttribute('data-controls') === 'hidden'`, 8000);
+      await right();
+      is('a press as they hide brings them back', await evaluate(`document.querySelector('.lm-player').getAttribute('data-controls')`) !== 'hidden' && await focused() === 'player-audio' && await seeks() === after,
+        `${await focused()}, ${await seeks() - after} jump(s)`);
+      const bar = JSON.parse(await evaluate(`(function (r) { return JSON.stringify([r.left + r.width / 2, r.top + r.height / 2]); })(document.querySelector('[data-focus-id="player-scrub"]').getBoundingClientRect())`));
+      for (const y of [-60, -4, 2]) { await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: bar[0] + y, y: bar[1] + y }); await sleep(60); }
+      is('pointing across the bar does not select it', await focused() !== 'player-scrub', await focused());
+    }),
+
+    run('profiles', choices({}), async ({ evaluate, until, focused, click, send, back, shot, text, is }) => {
+      const who = `[].map.call(document.querySelectorAll('.lm-entry-person'), function (e) { return e.getAttribute('data-focus-id'); }).join()`;
+      const start = async () => {
+        await send('Page.reload');
+        await until("Who's watching?", `!!document.querySelector('[data-focus-id="signin-edit"]')`);
+        await sleep(400);
+      };
+      await start();
+      is('everyone is there at first', await evaluate(who) === 'signin-user-user-demo,signin-user-user-kids,signin-other', await evaluate(who));
+      await click('signin-edit');
+      await until('choosing', `/shown here/.test(document.querySelector('.lm-entry h1').innerText)`, 3000);
+      await click('signin-user-user-kids');
+      await until('marked hidden', `!!document.querySelector('.lm-entry-person-hidden')`, 3000);
+      await sleep(1500);
+      await shot('profiles-edit');
+      is('someone hidden says so', /Hidden/.test(await text('.lm-entry-person-hidden')), (await text('.lm-entry-person-hidden')).replace(/\s+/g, ' '));
+      await evaluate(`document.querySelector('[data-focus-id="signin-user-user-kids"]').focus()`);
+      await back();
+      is('Back ends the choosing, not the screen', /Who/.test(await text('.lm-entry h1')) && await focused() === 'signin-edit', `${await text('.lm-entry h1')} ${await focused()}`);
+      is('they are gone from the list', await evaluate(who) === 'signin-user-user-demo,signin-other', await evaluate(who));
+      await shot('profiles');
+      await start();
+      is('and still after a restart', await evaluate(who) === 'signin-user-user-demo,signin-other', await evaluate(who));
+      is('with someone selected', await focused() === 'signin-user-user-demo', await focused());
+      await click('signin-edit');
+      await click('signin-user-user-demo');
+      await until('both hidden', `document.querySelectorAll('.lm-entry-person-hidden').length === 2`, 3000);
+      await start();
+      is('with everyone hidden, Someone else is left', await evaluate(who) === 'signin-other' && await focused() === 'signin-other', `${await evaluate(who)} ${await focused()}`);
+      await click('signin-edit');
+      await click('signin-user-user-kids');
+      await click('signin-edit');
+      await until('one is back', `${who} === 'signin-user-user-kids,signin-other'`, 3000);
+      is('someone can be shown again', true, await evaluate(who));
+    }),
+
+    run('two languages', choices({ 'playback.subtitle_language': 'en', 'playback.subtitle_mode': 'always', 'playback.second_subtitle': 'fr',
+      'playback.subtitle_hdr_color': 'yellow', 'playback.subtitle_hdr_background': 'none', 'tv.screen_edge': 'large' }),
+    async ({ v, evaluate, until, playing, text, focused, ok, back, down, key, shot, asked, is }) => {
+      const edge = await evaluate(`getComputedStyle(document.querySelector('.lm-app')).getPropertyValue('--lm-safe-x').trim()`);
+      is('the screen edge that was set', edge === '7vw', edge);
+      await evaluate(`window.__lumaraGo('/settings/subtitles')`);
+      const look = `document.querySelector('.lm-settings-aside .lm-subs').dataset.color`;
+      await until('the subtitle preview', `!!document.querySelector('.lm-settings-aside .lm-subs') && !!document.querySelector('[data-focus-id="setting-playback.subtitle_hdr_color"]')`);
+      const usual = await evaluate(look);
+      await evaluate(`document.querySelector('[data-focus-id="setting-playback.subtitle_hdr_color"]').focus()`);
+      await until('the HDR look', `${look} === 'yellow'`, 4000);
+      await shot('settings-hdr');
+      is('the preview shows the HDR look on an HDR option', usual === 'white', `${usual}, then yellow`);
+      await evaluate(`window.__lumaraGo('/play/m-bbb/0')`);
+      await playing('film playing');
+      await until('both languages', `/line/.test((document.querySelector('.lm-sub-second') || {}).innerText || '') && document.querySelectorAll('.lm-subs .lm-sub-cue').length === 2`);
+      const at = JSON.parse(await evaluate(`JSON.stringify([].map.call(document.querySelectorAll('.lm-sub-cue'), function (c) { var r = c.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, high: r.height }; }))`));
+      is('the second is above the first and smaller', at[0].bottom <= at[1].top + 1 && at[0].high < at[1].high, JSON.stringify(at));
+      is('HDR subtitles have their own look', await evaluate(`(function (d) { return d.color + '/' + d.bg; })(document.querySelector('.lm-subs').dataset)`) === 'yellow/none',
+        await evaluate(`(function (d) { return d.color + '/' + d.bg; })(document.querySelector('.lm-subs').dataset)`));
+      await shot('two-languages');
+
+      await key(YELLOW);
+      for (let i = 0; i < 9 && await focused() !== 'player-sub-second'; i++) await down();
+      await shot('subtitle-menu');
+      is('a logo that is gone leaves the title', await evaluate(`!document.querySelector('.lm-player-title img') && document.querySelector('.lm-player-title h1').innerText`) === 'Big Buck Bunny', await text('.lm-player-title'));
+      is('a track leads with its language', (await text('[data-focus-id="player-track-4"]')).split('\n').map((l) => l.trim()).join(' / ') === 'English / SRT', (await text('[data-focus-id="player-track-4"]')).replace(/\n/g, ' / '));
+      is('the menu says which is second', /French/.test(await text('[data-focus-id="player-sub-second"]')), (await text('[data-focus-id="player-sub-second"]')).replace(/\s+/g, ' '));
+      await ok();
+      await until('its own menu', `document.activeElement.getAttribute('data-focus-id') === 'player-second-3'`, 4000);
+      await back();
+      await until('back in the subtitle menu', `!!document.querySelector('[data-focus-id="player-sub-find"]') && document.activeElement.getAttribute('data-focus-id') === 'player-track-4'`, 4000);
+      is('Back goes to the menu it came from', true, await focused());
+
+      for (let i = 0; i < 9 && await focused() !== 'player-sub-find'; i++) await down();
+      await ok();
+      await until('nothing in English', `/Nothing found in English/.test(document.querySelector('.lm-player-find').innerText)`);
+      await shot('find-none');
+      is('an empty answer says why', /plugin/.test(await text('.lm-find-note')), await text('.lm-find-note'));
+      await ok();
+      await until('the languages', `document.activeElement.getAttribute('data-focus-id') === 'player-find-en'`, 4000);
+      await shot('find-languages');
+      await evaluate(`document.querySelector('[data-focus-id="player-find-es"]').click()`);
+      await until('results', `document.querySelectorAll('.lm-find-result').length === 2`);
+      const best = await text('.lm-find-result');
+      is('the one for this file comes first', /BluRay/.test(best) && /Made for this file/.test(best), best.replace(/\s+/g, ' '));
+      await until('focus on the language', `document.activeElement.getAttribute('data-focus-id') === 'player-find-language'`, 4000);
+      await shot('find-results');
+      await down();
+      const before = await evaluate(`${v}.currentTime`);
+      await ok();
+      await until('the message', `/Subtitles added/.test((document.querySelector('.lm-player-toast') || {}).innerText || '')`);
+      await playing('the film again');
+      const now = await evaluate(`${v}.currentTime`);
+      is('it carries on where it was', now > before - 1, `${before.toFixed(1)} s, then ${now.toFixed(1)} s`);
+      // The old picture can still be playing while the new request goes out.
+      for (let i = 0; i < 80 && asked[asked.length - 1].SubtitleStreamIndex !== 3; i++) await sleep(100);
+      is('the new track is asked for', asked[asked.length - 1].SubtitleStreamIndex === 3, `tracks asked for: ${asked.map((a) => ('SubtitleStreamIndex' in a ? a.SubtitleStreamIndex : `none of ${Object.keys(a).length} fields`)).join(', ')}`);
+      is('one search per language, one download', JSON.stringify(film2.searched) === JSON.stringify(['GET /Items/m-bbb/RemoteSearch/Subtitles/eng', 'GET /Items/m-bbb/RemoteSearch/Subtitles/spa', 'POST /Items/m-bbb/RemoteSearch/Subtitles/os_srt-spa-1']), film2.searched.join(', '));
+
+      await key(38, 'ArrowUp');
+      await evaluate(`document.querySelector('[data-focus-id="player-info"]').click()`);
+      // The clip is short: a slow run mustn't reach its end below.
+      await playing('the film with its new subtitles');
+      await evaluate(`${v}.currentTime = 0.5`);
+      await until('the live numbers', `/Loaded ahead/.test(document.querySelector('.lm-player-menu').innerText)`);
+      await shot('info');
+      await evaluate(`document.querySelector('[data-focus-id="player-info-keep"]').click()`);
+      await back();
+      await until('numbers in the corner', `/Loaded ahead/.test((document.querySelector('.lm-player-stats') || {}).innerText || '')`);
+      await sleep(3500);
+      is('they stay when the controls go', await evaluate(`document.querySelector('.lm-player').getAttribute('data-controls')`) === 'hidden', (await text('.lm-player-stats')).replace(/\s+/g, ' '));
+      await shot('corner');
+    }, mock, film2),
+
+    run('episodes', choices({ 'playback.still_watching': '3' }), async ({ v, text, evaluate, until, playing, shot, focused, ok, is }) => {
+      // To the last second of an episode, as if it had been watched.
+      const watch = async (id, start) => {
+        if (start) await evaluate(`window.__lumaraGo('/play/${id}/0')`);
+        await until(`${id} open`, `(function () { var v = ${v}; return v && v.currentTime < 6 && v.readyState > 2 && !v.paused; })()`, 30000);
+        await playing(id);
+        await evaluate(`${v}.currentTime = ${v}.duration - 0.6`);
+        await sleep(1800);
+      };
+      await watch('e-cam-1', true);
+      await watch('e-cam-2');
+      is('two episodes: plays on without asking', !await evaluate(`!!document.querySelector('[data-focus-id="player-still-go"]')`), 'third is playing');
+      await watch('e-cam-3'); // The last one: back to where it was opened from.
+      await watch('e-cam-1', true);
+      await until('the question', `!!document.querySelector('[data-focus-id="player-still-go"]')`);
+      is('the third in a row asks', /Still watching/.test(await text('.lm-player')), (await text('.lm-player-problem')).replace(/\s+/g, ' '));
+      await until('focus on Keep watching', `document.activeElement.getAttribute('data-focus-id') === 'player-still-go'`);
+      await shot('still-watching');
+      await sleep(1500);
+      is('nothing plays until someone answers', await evaluate(`${v}.ended || ${v}.paused`), await focused());
+      await ok();
+      await playing('next episode');
+      is('OK plays the next one', !await evaluate(`!!document.querySelector('[data-focus-id="player-still-go"]')`), 'playing');
+    }),
+
+    run('no banner', choices({ 'home.hero': 'off' }), async ({ evaluate, until, key, is }) => {
+      // The cards arrive one by one, and the remote starts among them.
+      const here = `(document.activeElement && document.activeElement.getAttribute('data-focus-id')) || ''`;
+      await until('the first rows', `document.querySelectorAll('.lm-card:not([aria-hidden])').length > 12`);
+      await until('a card is selected', `/^[a-z_]+-/.test(${here}) && !/-ph-/.test(${here})`, 3000);
+      const first = await evaluate(here);
+      is('Home starts on a card', /^[a-z_]+-/.test(first) && !/-ph-/.test(first) && !/^nav|^top/.test(first), first);
+      await key(39, 'ArrowRight');
+      await sleep(500);
+      const second = await evaluate(here);
+      is('Right goes to the next card', second !== first && second.split('-')[0] === first.split('-')[0], `${first} -> ${second}`);
+      await key(40, 'ArrowDown');
+      await sleep(500);
+      is('Down goes to the next row', (await evaluate(here)).split('-')[0] !== first.split('-')[0], await evaluate(here));
+      is('no place is left waiting', await evaluate(`!document.querySelector('.lm-card[aria-hidden]')`), 'a placeholder stayed');
+    }),
+    run('banner', choices({ 'home.hero_interval': '6' }), async ({ evaluate, until, is, shot }) => {
+      await until('the banner', `!!document.querySelector('.lm-hero-layer[data-state="active"] img') && !!document.querySelector('.lm-hero-layer[data-state="next"]')`);
+      await evaluate(readFileSync(join(here, 'banner.js'), 'utf8'));
+      // Loaded isn't the same as seen: a box without height once hid every
+      // picture here while all the checks below passed.
+      const boxes = JSON.parse(await evaluate(`JSON.stringify(['.lm-hero-layer[data-state="active"] img', '.lm-spotlight-shade'].map(function (s) {
+        var r = document.querySelector(s).getBoundingClientRect();
+        return { top: Math.round(r.top + window.pageYOffset), wide: Math.round(r.width), high: Math.round(r.height) };
+      }))`));
+      const screen = await evaluate(`document.documentElement.clientWidth`);
+      is('the picture and its shade fill the banner, up to the top of the screen', boxes.every((b) => b.top <= 0 && b.wide >= screen && b.high > 300), JSON.stringify(boxes));
+      const seen = await evaluate(`window.watchBanner(20000)`);
+      const list = seen.changes;
+      is('it changes on time', list.length >= 2 && list.slice(1).every((c) => Math.abs(c.after - 6100) < 500), list.map((c) => c.after).join(', '));
+      is('only to a picture that is ready', list.every((c) => c.ready), JSON.stringify(list.map((c) => c.ready)));
+      is('fades in from nothing', list.every((c) => c.startsAt < 0.3), list.map((c) => c.startsAt).join(', '));
+      is('nothing shows through halfway', list.every((c) => c.leastSolid > 0.98 && c.leastBackdrop > 0.25), list.map((c) => `${c.leastSolid}/${c.leastBackdrop}`).join(', '));
+      is('the button stays where it is', list.every((c) => c.buttonMoved === 0), list.map((c) => c.buttonMoved).join(', '));
+      is('no more than three pictures at once', list.every((c) => c.mostLayers <= 3), list.map((c) => c.mostLayers).join(', '));
+      is('texts fit', seen.overflow <= 2, `${seen.overflow} px over`);
+      // A dot goes straight to its title, also through the fade.
+      const active = `document.querySelector('.lm-hero-layer[data-state="active"]')`;
+      const dots = `document.querySelectorAll('.lm-hero-dot')`;
+      const last = await evaluate(`${dots}[${dots}.length - 1].getAttribute('aria-label')`);
+      await evaluate(`${dots}[${dots}.length - 1].click()`);
+      await until('the last title', `(document.querySelector('.lm-hero-pill') || {getAttribute: function () {}}).getAttribute('aria-label') === ${JSON.stringify(last)}`, 6000);
+      is('a dot opens its title, picture first', await evaluate(`(function () { var i = ${active}.querySelector('img'); return !!i && i.complete && i.naturalWidth > 0; })()`), last);
+      await sleep(450);
+      await shot('banner-halfway');
+      await sleep(900);
+      await shot('banner');
+    }),
+
+    run('updates', choices({}), async ({ evaluate, until, click, text, shot, focused, ok, back, down, up, is, send }) => {
+      const kept = `Object.keys(localStorage).filter(function (k) { return k.indexOf('lumara.version.seen.') === 0; })`;
+      await until('this version is noted', `${kept}.length === 1`);
+      is('a first sign-in hears of no update', !await evaluate(`/was updated/.test(document.body.innerText)`), 'nothing said');
+      // The same person, back after an update.
+      await evaluate(`localStorage.setItem(${kept}[0], '0.0.1')`);
+      await sleep(1500); // Chrome writes storage to disk with a delay.
+      await send('Page.reload');
+      await sleep(1000);
+      await click('signin-user-user-demo');
+      await until('Home again', `document.querySelectorAll('.lm-card').length > 6`);
+      await evaluate(`window.__lumaraGo('/notifications')`);
+      await until('the update in the list', `!!document.querySelector('[data-focus-id^="notice-updated-"]')`);
+      const update = (await text('[data-focus-id^="notice-updated-"]')).replace(/\s+/g, ' ');
+      is('the list says Lumara was updated', /Lumara was updated to/.test(await text('.lm-notices')), (await text('.lm-notices')).replace(/\s+/g, ' ').slice(0, 120));
+      await until('the update selected', `/^notice-/.test(document.activeElement.getAttribute('data-focus-id') || '')`);
+      await shot('update-notice');
+      await ok();
+      await until('its patch notes', `!!document.querySelector('.lm-notes-text li')`);
+      await sleep(500);
+      is('the notes can be read at once', await focused() === 'notes-text', await focused());
+      const heading = () => evaluate(`document.querySelector('.lm-notes h1').innerText`);
+      const said = (update.match(/updated to (?:test build )?([\d.]+)/) || [])[1];
+      is('the notes are of that update, by number', !!said && (await heading()).endsWith(said), `${update.slice(0, 60)} / ${await heading()}`);
+      await shot('patch-notes');
+      await back();
+      await until('the notifications again', `!!document.querySelector('.lm-notices') && !document.querySelector('.lm-notes-text')`);
+      await sleep(400);
+      is('back returns to the notification', /^notice-updated-/.test(await focused()), await focused());
+      // Reading on needs notes longer than the box: test build 56, or 1.0.0 in
+      // a build with version numbers.
+      const long = /^test/.test((update.match(/updated to (test )?/) || [])[1] || '') ? '56' : '1.0.0';
+      await evaluate(`window.__lumaraGo('/whats-new/${long}')`);
+      await until('long notes', `document.querySelectorAll('.lm-notes-text li').length > 8 && document.activeElement.getAttribute('data-focus-id') === 'notes-text'`);
+      await sleep(300);
+      const at = `Math.round(document.querySelector('.lm-notes-text').scrollTop)`;
+      await down();
+      await down();
+      await sleep(600);
+      const read = await evaluate(at);
+      is('down reads on', read > 200, `${read} px`);
+      await up();
+      await up();
+      await sleep(600);
+      is('up goes back to the start', await evaluate(at) === 0 && await focused() === 'notes-text', `${await evaluate(at)} px, ${await focused()}`);
+      is('texts fit', await evaluate(`(function () { var e = document.querySelector('.lm-notes-text'); return e.scrollWidth <= e.clientWidth + 1; })()`), 'no sideways scrolling');
+      await evaluate(`window.__lumaraGo('/')`);
+      await until('Home', `document.querySelectorAll('.lm-card').length > 6`);
+      // Another version has other notes, and an older notification opens them.
+      await evaluate(`window.__lumaraGo('/whats-new/newest')`);
+      await until('the notes again', `!!document.querySelector('.lm-notes-text li')`);
+      const notes = () => evaluate(`document.querySelector('.lm-notes h1').innerText + ': ' + document.querySelector('.lm-notes-text').innerText`);
+      const tabs = await evaluate(`[].map.call(document.querySelectorAll('.lm-notes-versions .lm-focusable'), function (e) { return e.getAttribute('data-focus-id'); })`);
+      const all = [];
+      for (const tab of tabs) {
+        await evaluate(`(function () { document.querySelector('[data-focus-id="${tab}"]').click(); return 1; })()`);
+        await sleep(250);
+        all.push(await notes());
+      }
+      is('every version has notes of its own', new Set(all).size === all.length && tabs.length <= 8, `${tabs.length} versions: ${tabs.map((id) => id.slice(14)).join(' ')}`);
+      if (/^Test build/.test(await heading())) {
+        // Written by a build from before they had numbers.
+        const list = `Object.keys(localStorage).filter(function (k) { return k.indexOf('lumara.notices.') === 0; })[0]`;
+        const was = await evaluate(`(function () { var k = ${list}, l = JSON.parse(localStorage.getItem(k)), n = JSON.parse(JSON.stringify(l[0])); n.id = 'updated-0.0.0+30000'; n.text = 'Lumara was updated to a new test build'; n.at -= 60; l.push(n); localStorage.setItem(k, JSON.stringify(l)); return l.length; })()`);
+        await sleep(1500);
+        await send('Page.reload');
+        await sleep(1000);
+        await click('signin-user-user-demo');
+        await until('Home once more', `document.querySelectorAll('.lm-card').length > 6`);
+        await evaluate(`window.__lumaraGo('/notifications')`);
+        await until('both updates', `document.querySelectorAll('[data-focus-id^="notice-updated-"]').length === 2`);
+        const older = (await text('[data-focus-id="notice-updated-0.0.0+30000"]')).replace(/\s+/g, ' ');
+        const number = (older.match(/test build (\d+)/) || [])[1];
+        is('an older notification has its own number', !!number && number !== said, `${older} (${was} in the list)`);
+        await shot('update-notices');
+        // Selected first, as a remote does it, so Back has a place to return to.
+        await evaluate(`document.querySelector('[data-focus-id="notice-updated-0.0.0+30000"]').focus()`);
+        await sleep(300);
+        await ok();
+        await until('its notes', `!!document.querySelector('.lm-notes-text li')`);
+        await sleep(400);
+        is('and opens its own notes', (await heading()) === `Test build ${number}` && (await evaluate(`document.querySelector('.lm-notes-versions [data-current="true"]').innerText`)) === number, await heading());
+        await shot('older-notes');
+        // The Back button, with the remote.
+        for (let i = 0; i < 5 && (await focused()) !== 'notes-back'; i++) await up();
+        is('up from the notes reaches Back', (await focused()) === 'notes-back', await focused());
+        await ok();
+        await until('the notifications, from Back', `!!document.querySelector('.lm-notices') && !document.querySelector('.lm-notes')`);
+        await sleep(400);
+        is('Back returns to that notification', (await focused()) === 'notice-updated-0.0.0+30000', await focused());
+      }
+      await evaluate(`window.__lumaraGo('/')`);
+      await until('Home', `document.querySelectorAll('.lm-card').length > 6`);
+      is('it is said once', await evaluate(`localStorage.getItem(${kept}[0])`) !== '0.0.1', 'this version is noted again');
+    }),
+
+    run('highlight', choices({}), async ({ evaluate, until, shot, focused, down, up, right, is }) => {
+      // The glow around a selected poster is a shadow. Whatever scrolls cuts it
+      // off in a straight line, which made the rounded highlight look square.
+      const cut = `(function () {
+        var card = document.activeElement, frame = card.querySelector('.lm-card-frame');
+        if (!frame) return 'no poster selected';
+        var glow = Math.max.apply(null, getComputedStyle(frame).boxShadow.split(/,(?![^(]*\\))/).map(function (s) {
+          var px = s.match(/-?[\\d.]+px/g) || []; return parseFloat(px[2] || 0) + parseFloat(px[3] || 0); }));
+        if (!(glow > 8)) return 'no glow';
+        var f = frame.getBoundingClientRect(), t = card.closest('.lm-row-track').getBoundingClientRect(), out = [];
+        [['left', f.left - t.left], ['right', t.right - f.right], ['top', f.top - Math.max(t.top, 0)], ['bottom', Math.min(t.bottom, innerHeight) - f.bottom]]
+          .forEach(function (side) { if (side[1] < glow - 1) out.push(side[0] + ' ' + Math.round(side[1]) + ' of ' + glow); });
+        return out.join(', ');
+      })()`;
+      await until('something focused', `/^(?!BODY)/.test(document.activeElement.tagName) && !!document.activeElement.getAttribute('data-focus-id')`);
+      const seen = [], bad = [];
+      const look = async () => {
+        await sleep(200);
+        const id = await focused(), c = await evaluate(cut);
+        seen.push(id);
+        if (c) bad.push(`${id}: ${c}`);
+      };
+      for (let row = 0; row < 3; row++) {
+        await down();
+        if (!await evaluate(`!!document.activeElement.querySelector('.lm-card-frame')`)) continue;
+        await look();
+        for (let i = 0; i < 9; i++) { await right(); await look(); }
+        if (!row) await shot('highlight-end');
+      }
+      await shot('highlight');
+      await up(); await look();
+      is('the glow around posters is never cut off', seen.length > 10 && !bad.length, bad.slice(0, 4).join('; ') || `${new Set(seen).size} posters`);
+      is('the page does not scroll sideways', await evaluate(`document.documentElement.scrollWidth <= innerWidth && scrollX === 0`), 'no');
+    }),
+
+    run('slow pictures', choices({}), async ({ evaluate, until, back, is }) => {
+      const library = await until('a library card', `(function () { var c = document.querySelector('[data-focus-id^="libraries-"]'); return c && c.getAttribute('data-focus-id'); })()`);
+      // Open a page full of pictures, none of which arrive.
+      holding.on = true;
+      await evaluate(`document.querySelector('[data-focus-id="${library}"]').focus()`);
+      await evaluate(`document.querySelector('[data-focus-id="${library}"]').click()`);
+      await until('a full grid', `document.querySelectorAll('.lm-grid-cell').length > 6`);
+      await sleep(1500);
+      const waiting = holding.now.size;
+      is('a few pictures download at a time', waiting > 1 && holding.most <= 5, `${waiting} waiting, ${holding.most} at most`);
+      const from = Date.now();
+      await back();
+      await until('Home again', `document.querySelectorAll('.lm-row .lm-card').length > 6 && !document.querySelector('.lm-grid-cell, [data-focus-id*="-ph-"]')`, 15000);
+      is('the next page loads while pictures hang', Date.now() - from < 4000, `${Date.now() - from} ms`);
+      await until('focus back', `document.activeElement.getAttribute('data-focus-id') === ${JSON.stringify(library)}`, 8000);
+      is('and focus is on the library that was open', true, library);
+      holding.on = false;
+      holding.now.forEach((res) => res.destroy());
+    }, `http://127.0.0.1:${slow.address().port}`),
+
+    run('genres', choices({}), async ({ evaluate, until, shot, focused, is }) => {
+      // Every tile's size, and any name that is cut off or leaves its tile.
+      // (Letters reach a little past a tight line; a name cut off lacks a whole one.)
+      const tiles = (tile, box, name) => evaluate(`(function () {
+        var sizes = {}, bad = [], all = [].slice.call(document.querySelectorAll(${JSON.stringify(tile)}));
+        all.forEach(function (t) {
+          var b = t.querySelector(${JSON.stringify(box)}) || t, r = b.getBoundingClientRect(), n = t.querySelector(${JSON.stringify(name)}), m = n.getBoundingClientRect();
+          sizes[b.offsetWidth + 'x' + b.offsetHeight] = 1; // As laid out: the selected tile is drawn a little larger.
+          if (n.scrollWidth > n.clientWidth + 1 || n.scrollHeight - n.clientHeight > parseFloat(getComputedStyle(n).fontSize) / 2 || m.left < r.left || m.right > r.right || m.top < r.top || m.bottom > r.bottom) bad.push(n.innerText);
+        });
+        return { count: all.length, sizes: Object.keys(sizes), bad: bad };
+      })()`);
+      await until('Discover in the bar', `!!document.querySelector('[data-focus-id="nav-discover"]')`);
+      await evaluate(`window.__lumaraGo('/discover')`);
+      await until('its genres', `document.querySelectorAll('[data-focus-id^="genres-tv-"]').length > 6 && !!document.querySelector('[data-focus-id^="companies-studio-"]')`);
+      // The first thing selected was a card that stood in for one still loading.
+      await sleep(500);
+      is('a tile is selected once the page has loaded', /^genres-/.test(await focused()), await focused());
+      await evaluate(`document.querySelector('[data-focus-id^="genres-movie-"]').scrollIntoView({ block: 'start' })`);
+      await sleep(600);
+      await shot('discover-genres');
+      for (const [what, tile] of [['genre', '[data-focus-id^="genres-"]'], ['network and studio', '[data-focus-id^="companies-"]']]) {
+        const seen = await tiles(tile, '.lm-card-frame', '.lm-genre-name');
+        const [width, height] = (seen.sizes[0] || '0x0').split('x').map(Number);
+        is(`${what} tiles are all one size, as wide as a landscape card`, seen.sizes.length === 1 && width === 360 && Math.abs(height - width * 9 / 16) < 2, JSON.stringify(seen));
+        is(`${what} names are whole and inside their tiles`, seen.count > 0 && !seen.bad.length, seen.bad.join(', ') || `${seen.count} names`);
+      }
+      await evaluate(`window.__lumaraGo('/search')`);
+      await until('the genres in Search', `document.querySelectorAll('[data-focus-id^="search-genre-"]').length > 2`);
+      await sleep(400);
+      await shot('search-genres');
+      const seen = await tiles('[data-focus-id^="search-genre-"]', '.none', '.lm-search-genre-name, .lm-genre-name');
+      is("Search's tiles are all one size, with whole names", seen.sizes.length === 1 && !seen.bad.length, JSON.stringify(seen));
+    }, `http://127.0.0.1:${seerr.address().port}`),
+
+    run('request', choices({}), async ({ evaluate, until, shot, focused, ok, right, is }) => {
+      // The button that was pressed goes away with the answer. With a remote,
+      // something has to be selected then.
+      await until('Discover in the bar', `!!document.querySelector('[data-focus-id="nav-discover"]')`);
+      await evaluate(`window.__lumaraGo('/title/movie/900')`);
+      await until('Request', `document.activeElement.getAttribute('data-focus-id') === 'title-primary'`);
+      await ok();
+      await until('the dialog', `document.activeElement.getAttribute('data-focus-id') === 'request-send'`);
+      await ok();
+      await until('the answer', `!document.querySelector('.lm-dialog') && !document.querySelector('[data-focus-id="title-primary"]')`);
+      await sleep(500);
+      await shot('requested');
+      is('after asking, a button beside it is selected', /^title-/.test(await focused()), await focused());
+      await right();
+      is('and the arrows go on from there', /^title-/.test(await focused()), await focused());
+      // Withdrawing asks first, on Cancel, so a stray OK changes nothing.
+      await evaluate(`document.querySelector('[data-focus-id="title-withdraw"]').focus()`);
+      await ok();
+      await until('the question', `document.activeElement.getAttribute('data-focus-id') === 'title-end-cancel'`);
+      await shot('withdraw');
+      await ok();
+      await until('it closed', `!document.querySelector('.lm-dialog')`);
+      await sleep(300);
+      is('withdrawing asks first, and OK there keeps the request', !plugin.canceled && (await focused()) === 'title-withdraw', `${plugin.canceled || 0} withdrawn, on ${await focused()}`);
+      await ok();
+      await until('the question again', `document.activeElement.getAttribute('data-focus-id') === 'title-end-cancel'`);
+      await evaluate(`document.querySelector('[data-focus-id="title-end-go"]').focus()`);
+      await ok();
+      await until('Request again', `!!document.querySelector('[data-focus-id="title-primary"]')`);
+      await sleep(600);
+      is('confirming withdraws it, with something selected', plugin.canceled === 1 && /^title-/.test(await focused()), await focused());
+    }, `http://127.0.0.1:${seerr.address().port}`),
+
+    run('at once', { version: 1, layers: { global: { 'home.play_at_once': { type: 'bool', value: true } } } }, async ({ evaluate, until, playing, focused, back, is }) => {
+      // (Next up, which starts at the beginning: the places saved in Continue
+      // watching are past the end of the short clip that plays here.)
+      const card = `document.querySelector('[data-focus-id^="next_up-"]:not([data-focus-id*="-ph-"])')`;
+      await until('Next up', `!!${card}`);
+      const id = await evaluate(`(${card}.focus(), ${card}.getAttribute('data-focus-id'))`);
+      await evaluate(`${card}.click()`);
+      await playing('the film');
+      is('picking the next episode plays it', true, id);
+      for (let i = 0; i < 4 && await evaluate(`!!document.querySelector('.lm-player')`); i++) await back();
+      await until('Home', `!!${card}`);
+      await until('the same card', `document.activeElement.getAttribute('data-focus-id') === ${JSON.stringify(id)}`, 6000);
+      is('and Back returns to it, not to its page', true, await focused());
+    }),
+
+    run('back', choices({}), async ({ evaluate, until, shot, focused, ok, back, down, right, is }) => {
+      // Down to a row of posters, three to the right, open it, and back.
+      await until('something focused', `/^(?!BODY)/.test(document.activeElement.tagName) && !!document.activeElement.getAttribute('data-focus-id')`);
+      for (let i = 0; i < 3; i++) await down();
+      await right();
+      const card = await focused();
+      const scrolled = await evaluate(`document.activeElement.getBoundingClientRect().top`);
+      await ok();
+      await until('a title page', `!!document.querySelector('[data-focus-id="details-primary"]')`);
+      await sleep(600);
+      await back();
+      await until('Home again', `document.querySelectorAll('.lm-card').length > 6`);
+      await until('the same poster', `document.activeElement.getAttribute('data-focus-id') === ${JSON.stringify(card)}`, 6000);
+      const top = await evaluate(`document.activeElement.getBoundingClientRect().top`);
+      is('Back returns to the poster that was opened', true, card);
+      is('and it can be seen', top >= 0 && top < 1000, `was at ${Math.round(scrolled)}, now at ${Math.round(top)}`);
+
+      // A long list of choices opens as a menu.
+      await evaluate(`window.__lumaraGo('/settings/playback')`);
+      const row = `document.querySelector('[data-focus-id="setting-playback.audio_language"]')`;
+      await until('the language setting', `!!${row}`);
+      await evaluate(`${row}.focus()`);
+      await ok();
+      await until('its menu', `!!document.querySelector('[data-focus-id="setting-playback.audio_language-menu-ja"]')`);
+      await until('focus inside', `/language-menu-any/.test(document.activeElement.getAttribute('data-focus-id'))`, 4000);
+      await shot('language-menu');
+      await down(); await ok();
+      await sleep(400);
+      is('a language is picked from a menu', /Arabic/.test(await evaluate(`${row}.innerText`)), (await evaluate(`${row}.innerText`)).split('\n').pop());
+      for (const section of ['playback', 'subtitles', 'tv']) {
+        await evaluate(`window.__lumaraGo('/settings/${section}')`);
+        await sleep(700);
+        const cut = await evaluate(`[].filter.call(document.querySelectorAll('.lm-app *'), function (e) {
+          return e.childNodes.length && [].some.call(e.childNodes, function (n) { return n.nodeType === 3 && n.textContent.trim(); })
+            && e.scrollWidth > e.clientWidth + 2 && getComputedStyle(e).display !== 'inline' && getComputedStyle(e).overflow !== 'visible'; }).map(function (e) { return e.className; }).join()`);
+        is(`settings: ${section} shows whole texts`, cut === '', cut || 'none cut');
+        await shot(`settings-${section}`);
+      }
+    }),
+  ]);
+} finally {
+  server.kill();
+  slow.close();
+  seerr.close();
+}
+process.exit(failed ? 1 : 0);

@@ -1,0 +1,19 @@
+[package]
+name = "lumara-core"
+description = "Lumara's shared domain model, MediaServer abstraction, settings schema and egress-restricted HTTP client."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+# Companion list documents (already in every other crate, so no extra WASM size).
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+url = { workspace = true }
+
+[lints]
+workspace = true

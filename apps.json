@@ -1,0 +1,37 @@
+{
+  "packages": [
+    {
+      "category": "homemedia",
+      "fullDescriptionUrl": "https://raw.githubusercontent.com/gdavidson26/Lumara-WebOS/main/homebrew/description.html",
+      "iconUri": "https://raw.githubusercontent.com/gdavidson26/Lumara-WebOS/main/platforms/webos/icons/largeIcon.png",
+      "id": "io.github.gdavidson26.lumara",
+      "manifest": {
+        "appDescription": "Your Jellyfin library, on your TV",
+        "iconUri": "https://raw.githubusercontent.com/gdavidson26/Lumara-WebOS/main/platforms/webos/icons/largeIcon.png",
+        "id": "io.github.gdavidson26.lumara",
+        "installedSize": 12664525,
+        "ipkHash": {
+          "sha256": "d2d9fee98912c4cb4cb4f229dae2e4b225c846f1cdf212862152b81ed97c159a"
+        },
+        "ipkSize": 3588068,
+        "ipkUrl": "https://github.com/gdavidson26/Lumara-WebOS/releases/download/v1.0.0/Lumara-webOS-1.0.0.ipk",
+        "rootRequired": false,
+        "sourceUrl": "https://github.com/gdavidson26/Lumara-WebOS",
+        "title": "Lumara",
+        "type": "web",
+        "version": "1.0.0"
+      },
+      "manifestUrl": "https://github.com/gdavidson26/Lumara-WebOS/releases/latest/download/io.github.gdavidson26.lumara.manifest.json",
+      "shortDescription": "Your Jellyfin library, on your TV",
+      "title": "Lumara"
+    }
+  ],
+  "paging": {
+    "count": 1,
+    "itemsTotal": 1,
+    "maxPage": 1,
+    "nextUrl": null,
+    "page": 1,
+    "prevUrl": null
+  }
+}

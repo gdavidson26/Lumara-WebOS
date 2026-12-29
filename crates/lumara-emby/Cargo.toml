@@ -1,0 +1,15 @@
+[package]
+name = "lumara-emby"
+description = "Emby server adapter for Lumara (Jellyfin-lineage API with an Emby quirks layer)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+lumara-core = { workspace = true }
+
+[lints]
+workspace = true

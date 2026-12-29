@@ -1,0 +1,6 @@
+# Tests may unwrap/expect: a panic there is a clear test failure, which is what
+# we want. Production code still gets the `unwrap_used`/`expect_used` warnings
+# from the workspace lints (CLAUDE.md §5).
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true

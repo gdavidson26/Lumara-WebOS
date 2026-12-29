@@ -1,0 +1,307 @@
+{
+  "CodecProfiles": [
+    {
+      "Codec": "hevc",
+      "Conditions": [
+        {
+          "Condition": "LessThanEqual",
+          "IsRequired": false,
+          "Property": "VideoBitDepth",
+          "Value": "10"
+        },
+        {
+          "Condition": "LessThanEqual",
+          "IsRequired": false,
+          "Property": "Width",
+          "Value": "3840"
+        },
+        {
+          "Condition": "LessThanEqual",
+          "IsRequired": false,
+          "Property": "Height",
+          "Value": "2160"
+        },
+        {
+          "Condition": "EqualsAny",
+          "IsRequired": false,
+          "Property": "VideoRangeType",
+          "Value": "SDR|DOVIWithSDR|HDR10|HDR10Plus|HLG|DOVIWithHDR10|DOVIWithHDR10Plus|DOVIWithHLG|DOVIWithEL|DOVIWithELHDR10Plus|DOVIInvalid|DOVI"
+        }
+      ],
+      "Type": "Video"
+    },
+    {
+      "Codec": "av1",
+      "Conditions": [
+        {
+          "Condition": "LessThanEqual",
+          "IsRequired": false,
+          "Property": "VideoBitDepth",
+          "Value": "10"
+        },
+        {
+          "Condition": "LessThanEqual",
+          "IsRequired": false,
+          "Property": "Width",
+          "Value": "3840"
+        },
+        {
+          "Condition": "LessThanEqual",
+          "IsRequired": false,
+          "Property": "Height",
+          "Value": "2160"
+        },
+        {
+          "Condition": "EqualsAny",
+          "IsRequired": false,
+          "Property": "VideoRangeType",
+          "Value": "SDR|DOVIWithSDR|HDR10|HDR10Plus|HLG|DOVIWithHDR10|DOVIWithHDR10Plus|DOVIWithHLG"
+        }
+      ],
+      "Type": "Video"
+    },
+    {
+      "Codec": "h264",
+      "Conditions": [
+        {
+          "Condition": "LessThanEqual",
+          "IsRequired": false,
+          "Property": "VideoBitDepth",
+          "Value": "8"
+        },
+        {
+          "Condition": "LessThanEqual",
+          "IsRequired": false,
+          "Property": "Width",
+          "Value": "3840"
+        },
+        {
+          "Condition": "LessThanEqual",
+          "IsRequired": false,
+          "Property": "Height",
+          "Value": "2160"
+        },
+        {
+          "Condition": "EqualsAny",
+          "IsRequired": false,
+          "Property": "VideoRangeType",
+          "Value": "SDR|DOVIWithSDR|HDR10|HDR10Plus|HLG|DOVIWithHDR10|DOVIWithHDR10Plus|DOVIWithHLG"
+        },
+        {
+          "Condition": "EqualsAny",
+          "IsRequired": false,
+          "Property": "VideoProfile",
+          "Value": "high|main|baseline|constrained baseline"
+        }
+      ],
+      "Type": "Video"
+    },
+    {
+      "Codec": "vp9",
+      "Conditions": [
+        {
+          "Condition": "LessThanEqual",
+          "IsRequired": false,
+          "Property": "VideoBitDepth",
+          "Value": "10"
+        },
+        {
+          "Condition": "LessThanEqual",
+          "IsRequired": false,
+          "Property": "Width",
+          "Value": "3840"
+        },
+        {
+          "Condition": "LessThanEqual",
+          "IsRequired": false,
+          "Property": "Height",
+          "Value": "2160"
+        },
+        {
+          "Condition": "EqualsAny",
+          "IsRequired": false,
+          "Property": "VideoRangeType",
+          "Value": "SDR|DOVIWithSDR|HDR10|HDR10Plus|HLG|DOVIWithHDR10|DOVIWithHDR10Plus|DOVIWithHLG"
+        }
+      ],
+      "Type": "Video"
+    },
+    {
+      "Codec": "mpeg2video",
+      "Conditions": [
+        {
+          "Condition": "LessThanEqual",
+          "IsRequired": false,
+          "Property": "VideoBitDepth",
+          "Value": "8"
+        },
+        {
+          "Condition": "LessThanEqual",
+          "IsRequired": false,
+          "Property": "Width",
+          "Value": "3840"
+        },
+        {
+          "Condition": "LessThanEqual",
+          "IsRequired": false,
+          "Property": "Height",
+          "Value": "2160"
+        },
+        {
+          "Condition": "EqualsAny",
+          "IsRequired": false,
+          "Property": "VideoRangeType",
+          "Value": "SDR|DOVIWithSDR|HDR10|HDR10Plus|HLG|DOVIWithHDR10|DOVIWithHDR10Plus|DOVIWithHLG"
+        }
+      ],
+      "Type": "Video"
+    },
+    {
+      "Codec": "hevc",
+      "Conditions": [
+        {
+          "Condition": "NotEquals",
+          "IsRequired": false,
+          "Property": "VideoRangeType",
+          "Value": "DOVI"
+        }
+      ],
+      "Container": "mkv",
+      "Type": "Video"
+    },
+    {
+      "Codec": "aac,ac3,opus,flac,mp3,alac,vorbis,dts,truehd,mp2",
+      "Conditions": [
+        {
+          "Condition": "LessThanEqual",
+          "IsRequired": false,
+          "Property": "AudioChannels",
+          "Value": "6"
+        }
+      ],
+      "Type": "VideoAudio"
+    },
+    {
+      "Codec": "eac3",
+      "Conditions": [
+        {
+          "Condition": "LessThanEqual",
+          "IsRequired": false,
+          "Property": "AudioChannels",
+          "Value": "8"
+        }
+      ],
+      "Type": "VideoAudio"
+    }
+  ],
+  "DirectPlayProfiles": [
+    {
+      "AudioCodec": "aac,mp3,ac3,eac3",
+      "Container": "mp4,m4v,mov",
+      "Type": "Video",
+      "VideoCodec": "h264,hevc,av1,vp9"
+    },
+    {
+      "AudioCodec": "aac,mp3,ac3,eac3,mp2",
+      "Container": "ts,mpegts,m2ts",
+      "Type": "Video",
+      "VideoCodec": "h264,hevc,mpeg2video"
+    },
+    {
+      "AudioCodec": "aac,eac3,ac3,mp3,mp2",
+      "Container": "mkv",
+      "Type": "Video",
+      "VideoCodec": "hevc,av1,h264,vp9,mpeg2video"
+    },
+    {
+      "AudioCodec": "mp3",
+      "Container": "mp3",
+      "Type": "Audio"
+    },
+    {
+      "AudioCodec": "aac",
+      "Container": "m4a,m4b,mp4,aac",
+      "Type": "Audio"
+    },
+    {
+      "AudioCodec": "flac",
+      "Container": "flac",
+      "Type": "Audio"
+    }
+  ],
+  "MaxStaticBitrate": 120000000,
+  "MaxStreamingBitrate": 120000000,
+  "Name": "Lumara",
+  "SubtitleProfiles": [
+    {
+      "Format": "vtt",
+      "Method": "External"
+    },
+    {
+      "Format": "webvtt",
+      "Method": "External"
+    },
+    {
+      "Format": "ass",
+      "Method": "External"
+    },
+    {
+      "Format": "ssa",
+      "Method": "External"
+    },
+    {
+      "Format": "pgssub",
+      "Method": "External"
+    },
+    {
+      "Format": "dvdsub",
+      "Method": "Encode"
+    },
+    {
+      "Format": "dvbsub",
+      "Method": "Encode"
+    },
+    {
+      "Format": "xsub",
+      "Method": "Encode"
+    },
+    {
+      "Format": "vobsub",
+      "Method": "Encode"
+    }
+  ],
+  "TranscodingProfiles": [
+    {
+      "AudioCodec": "aac,eac3,ac3,mp3",
+      "BreakOnNonKeyFrames": true,
+      "Container": "ts",
+      "Context": "Streaming",
+      "MaxAudioChannels": "6",
+      "MinSegments": 1,
+      "Protocol": "hls",
+      "Type": "Video",
+      "VideoCodec": "h264,hevc"
+    },
+    {
+      "AudioCodec": "aac,eac3,ac3,mp3",
+      "BreakOnNonKeyFrames": true,
+      "Container": "mp4",
+      "Context": "Streaming",
+      "MaxAudioChannels": "6",
+      "MinSegments": 1,
+      "Protocol": "hls",
+      "Type": "Video",
+      "VideoCodec": "av1"
+    },
+    {
+      "AudioCodec": "mp3",
+      "BreakOnNonKeyFrames": false,
+      "Container": "mp3",
+      "Context": "Streaming",
+      "MaxAudioChannels": "2",
+      "MinSegments": 0,
+      "Protocol": "http",
+      "Type": "Audio"
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+[package]
+name = "lumara-ui"
+description = "Lumara's Dioxus UI: the Lumara Glass design system, spatial focus engine and all screens, shared by every platform."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+lumara-core = { workspace = true }
+lumara-platform = { workspace = true }
+lumara-playback = { workspace = true }
+lumara-jellyfin = { workspace = true }
+lumara-integrations = { workspace = true }
+lumara-secure = { workspace = true }
+# On-device recommendations (pure Rust, no network).
+lumara-taste = { workspace = true }
+serde = { workspace = true }
+url = { workspace = true }
+# Two requests at once before the profile screen (already in the tree through
+# Dioxus; MIT/Apache-2.0).
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+# The Quick Connect QR code (MIT, no dependencies of its own).
+qrcodegen = "1.8"
+lumara-devtools = { workspace = true, optional = true }
+serde_json = { workspace = true }
+# default-features = false drops Dioxus's own hot-reload "devtools" websocket,
+# which must never be present in release builds (zero network surprises).
+dioxus = { workspace = true }
+dioxus-history = { workspace = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-sys = { version = "0.3", features = ["KeyboardEvent", "Window", "Element", "Document", "CssStyleDeclaration"] }
+js-sys = "0.3"
+gloo-timers = { version = "0.3", features = ["futures"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tokio = { version = "1", default-features = false, features = ["time"] }
+
+# Tests compare our own BlurHash decoder (`blur.rs`) with this one.
+[dev-dependencies]
+blurhash = "0.2"
+
+[features]
+default = []
+# Maintainer-only dev panel. NEVER enabled for release builds; the release CI
+# gate fails any artifact containing the devtools marker string.
+devtools = ["dep:lumara-devtools"]
+
+[lints]
+workspace = true

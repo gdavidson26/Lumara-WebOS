@@ -1,0 +1,25 @@
+# Changelog: Lumara for LG webOS
+
+All notable changes to Lumara for LG webOS are documented here. Entries are generated at release time by
+[git-cliff](https://git-cliff.org) from Conventional Commit messages, combined with the curated
+highlights from `UNRELEASED.md`. Versions follow [Semantic Versioning](https://semver.org) and
+are tagged `webos-v<version>`.
+
+## 1.0.0 (2026-12-29)
+
+### Features
+
+- **First release:** Lumara for LG TVs with webOS 5 or newer (2020 and later models) and a Jellyfin server, version 10.11 or 12.
+- **Playback:** Films and episodes play from the original file whenever the TV can, in 4K, HDR and Dolby Vision. If only the sound is a problem, the server converts the sound and leaves the picture alone.
+- **Playback info:** While something plays, you can see whether picture or sound is being converted, why, and at what bitrate.
+- **Resume:** Lumara saves your place when you leave for another app or input or switch the TV off, and keeps it in step with your other Jellyfin apps.
+- **Sound and subtitles:** Change the language in the middle of a film without reloading it when the TV allows. Subtitles can have their own size, color, font and position, dim for HDR films, show two languages at once, or be shifted when they're out of step.
+- **Episodes:** Skip intros and credits where your server marks them, go straight to the next episode, and get asked whether you're still watching.
+- **Home:** A banner with artwork from your library and rows you can choose and reorder, including recommendations worked out on the TV itself.
+- **Browsing:** Libraries with sorting and filters, collections, playlists, people and studios, search across everything, and a button that picks something for you.
+- **Music and live TV:** Play your music with a mini player while you browse, and watch channels and recordings from Jellyfin.
+- **Profiles:** Choose who's watching when Lumara opens, keep several servers and people on one TV, hide profiles you don't need, and lock kids' profiles with a PIN.
+- **Remote:** Made for the arrow keys, and the Magic Remote's pointer works everywhere too. The four color buttons do what you choose in Settings > This TV.
+- **Appearance:** Dark, OLED black and Light themes, 15 accent colors, and settings for text size, motion, posters and the navigation bar.
+- **With the Lumara Companion plugin:** Request films and shows through Seerr, see the release calendar and downloads, write reviews, save bookmarks, hide spoilers, and take your settings along to other devices.
+- **Privacy:** Lumara talks to your own server and nobody else. Checking for new versions is off until you turn it on in Settings > About.

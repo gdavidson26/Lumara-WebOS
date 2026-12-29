@@ -1,0 +1,15 @@
+{
+  "_comment": "Chromium snapshot builds matching each supported TV web engine. 'revision' is a chromium-browser-snapshots Linux_x64 build at (or just before) that milestone's branch point, from https://chromiumdash.appspot.com/fetch_milestones. Engine tables: LG https://webostv.developer.lge.com/develop/specifications/web-api-and-web-engine and Samsung https://developer.samsung.com/smarttv/develop/specifications/web-engine-specifications.html",
+  "engines": [
+    { "chromium": 68, "revision": 561732, "tvs": "LG webOS 5 (2020)" },
+    { "chromium": 69, "revision": 576753, "tvs": "Samsung Tizen 5.5 (2020)" },
+    { "chromium": 76, "revision": 664918, "tvs": "Samsung Tizen 6.0 (2021)" },
+    { "chromium": 79, "revision": 706915, "tvs": "LG webOS 6 (2021)" },
+    { "chromium": 85, "revision": 782790, "tvs": "Samsung Tizen 6.5 (2022)" },
+    { "chromium": 87, "revision": 812847, "tvs": "LG webOS 22 (2022)" },
+    { "chromium": 94, "revision": 911443, "tvs": "LG webOS 23, Samsung Tizen 7.0 (2023)" },
+    { "chromium": 108, "revision": 1058929, "tvs": "LG webOS 24, Samsung Tizen 8.0 (2024)" },
+    { "chromium": 120, "revision": 1217362, "tvs": "LG webOS 25 (2025)" },
+    { "chromium": 132, "revision": 1381561, "tvs": "LG webOS 26 (2026)" }
+  ]
+}

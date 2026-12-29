@@ -1,0 +1,5 @@
+# `cargo xtask <cmd>` runs the developer CLI in ./xtask (the "xtask" pattern:
+# project automation written in Rust instead of shell scripts, so it works the
+# same on Windows, macOS, Linux and in CI).
+[alias]
+xtask = "run --quiet --package xtask --"

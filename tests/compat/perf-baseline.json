@@ -1,0 +1,10 @@
+{
+  "_comment": "Numbers from `node tests/compat/perf.mjs <chrome> <label> --runs 3` (CPU slowed 4x, signed-out Home with placeholder rows), so later phases can compare. Measured 2026-11-29 on the maintainer's Windows PC against the TV bundle from `cargo xtask web-tv`. Slowing the CPU only slows the page's main thread; WebAssembly compiles on background threads, so a real 2020 TV starts slower than this. Check the real TVs in Phases 9 and 10.",
+  "date": "2026-11-29",
+  "bundle": { "wasmKb": 4501, "wasmGzipKb": 1719, "jsKb": 67, "jsGzipKb": 19 },
+  "engines": [
+    { "label": "chromium68", "tvs": "LG webOS 5 (2020)", "startMs": 1123, "focusSlowShare": 0, "focusP95": 16.7, "browseSlowShare": 0, "heapStartKb": 7803, "heapEndKb": 6818 },
+    { "label": "chromium69", "tvs": "Samsung Tizen 5.5 (2020)", "startMs": 539, "focusSlowShare": 0, "focusP95": 16.7, "browseSlowShare": 0.1, "heapStartKb": 9766, "heapEndKb": 9766 },
+    { "label": "chrome", "tvs": "current desktop Chrome", "startMs": 383, "focusSlowShare": 0, "focusP95": 16.8, "browseSlowShare": 0, "heapStartKb": 6163, "heapEndKb": 1776 }
+  ]
+}

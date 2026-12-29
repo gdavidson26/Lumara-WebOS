@@ -1,0 +1,20 @@
+[package]
+name = "lumara-secure"
+description = "Security primitives for Lumara: credential vault abstraction, token encryption, TLS policy and log redaction."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+lumara-core = { workspace = true }
+thiserror = { workspace = true }
+# Device PIN hashing (kid profiles). RustCrypto, MIT/Apache-2.0, pure Rust and
+# small on WASM; the same sha2 is already in the tree.
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+sha2 = { version = "0.10", default-features = false }
+
+[lints]
+workspace = true

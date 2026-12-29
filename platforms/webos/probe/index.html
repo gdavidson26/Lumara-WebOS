@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<!--
+  Lumara TV probe: a maintainer tool, never released. It answers on a real LG
+  TV what documentation and the simulator can't (which files a packaged page
+  may load, whether saved sign-ins survive, what the remote sends) and shows
+  the answers on screen. It sends nothing anywhere.
+  Build: cargo xtask package webos-probe
+  The policy below matches the app's own (crates/lumara-app/tv/index.html), so
+  what works here works there.
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file: 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' file: 'unsafe-inline'; connect-src *; worker-src blob:; object-src 'none'; base-uri 'none'">
+<title>Lumara probe</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0c10; color: #f4f2ee; font: 24px/1.35 sans-serif; overflow: hidden; }
+  body { padding: 40px 56px; box-sizing: border-box; }
+  h1 { font-size: 34px; font-weight: 600; margin: 0 0 4px; }
+  #hint { color: #a9adb3; margin: 0 0 20px; }
+  .cols { display: flex; height: 900px; }
+  .cols > div { flex: 1 1 0; min-width: 0; }
+  #facts { margin-right: 48px; }
+  .row { display: flex; padding: 3px 0; }
+  .row b { flex: 0 0 240px; font-weight: 400; color: #a9adb3; }
+  .row span { flex: 1; min-width: 0; word-break: break-word; }
+  .row .yes { color: #8fd6a4; } .row .no { color: #f0a08c; }
+  #log { font: 21px/1.4 monospace; height: 100%; overflow: hidden; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>Lumara probe</h1>
+<p id="hint">Press every button on the remote, hold a few, leave the app and come back. Press Back twice quickly to close.</p>
+<div class="cols"><div id="facts">The page's script did not run on this TV.</div><div id="log"></div></div>
+<script src="probe.js"></script>
+</body>
+</html>

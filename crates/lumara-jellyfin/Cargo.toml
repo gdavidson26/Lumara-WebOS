@@ -1,0 +1,22 @@
+[package]
+name = "lumara-jellyfin"
+description = "Jellyfin server adapter for Lumara: authentication, browsing, playback negotiation."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+lumara-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+url = { workspace = true }
+
+[dev-dependencies]
+lumara-mock = { workspace = true }
+tokio = { version = "1", features = ["rt", "macros"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,19 @@
+[package]
+name = "lumara-integrations"
+description = "Integrations for Lumara: Seerr requests, the Companion-plugin gateway client, and opt-in Trakt/Simkl/AniList."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+lumara-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# Query-string encoding for gateway paths (already in the tree via lumara-core).
+url = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,25 @@
+Third-party player libraries bundled with Lumara
+================================================
+
+Lumara Web ships these files unmodified, as separate files next to the app, and
+loads them only when a video plays. The TV apps ship each library and its worker
+converted to one plain script for older TV browsers (`cargo xtask web-tv`, using
+esbuild); nothing else about them is changed. Each keeps its own license
+(LICENSE in its folder). Update by fetching the exact version with `npm pack <name>@<version>`
+(which checks npm's integrity hash) and copying the files listed below.
+
+hls.js 1.7.3 (Apache-2.0)
+  Source:    https://github.com/video-dev/hls.js  (npm: hls.js@1.7.3)
+  Integrity: sha512-MsPlx6yVW4Qv4C7mEVou4/g... (npm pack, 2026-10-15)
+  Files:     dist/hls.min.mjs  -> hls.esm.min.js (renamed only: the .mjs
+                                  extension isn't served as JavaScript by
+                                  every server; contents unchanged)
+             dist/hls.worker.js -> hls.worker.js
+  Used for:  converted and remuxed streams (HLS) in browsers without
+             native HLS.
+
+libpgs 0.9.0 (MIT)
+  Source:    https://github.com/Arcus92/libpgs-js  (npm: libpgs@0.9.0)
+  Integrity: sha512-kKgKKelcc2dRahni5WysOq9CjglObiGp3zPqlupYb9O0Ewwiu4OMDbyRP/YH043IXub3D6rrR15+9od4Yu7JWA==
+  Files:     dist/libpgs.js, dist/libpgs.worker.js
+  Used for:  drawing PGS (Blu-ray image) subtitles on the device.

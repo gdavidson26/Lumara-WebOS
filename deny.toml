@@ -1,0 +1,93 @@
+# =============================================================================
+# cargo-deny configuration: run with `cargo deny check`. CI runs it on every push.
+#
+# Three jobs:
+#   1. licenses: Lumara is MPL-2.0 (see LICENSE). Dependencies must use
+#      permissive licenses or MPL-2.0, which keep the apps under the MPL alone.
+#      GPL, LGPL and AGPL are not allowed in the Rust apps: linking them would
+#      put the whole app under the GPL family, whose terms conflict with the
+#      Apple App Store and would block the planned iOS and tvOS apps
+#      (https://www.fsf.org/news/2010-05-app-store-compliance). LGPL is out too
+#      because a statically linked WASM bundle can't offer the relinking the
+#      LGPL requires. (The GPL-3.0 Jellyfin plugin is C# and lives outside this
+#      Cargo workspace.)
+#   2. bans: telemetry/analytics/crash-reporting crates are forbidden outright,
+#      enforcing the zero-data-collection promise at the dependency level.
+#   3. advisories / sources: no known vulnerabilities, no yanked crates, and
+#      crates only from crates.io (no surprise git dependencies).
+# =============================================================================
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+ignore = []
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+# The allow-list is a policy (what we WOULD accept), not an inventory of what is
+# currently used, so don't warn about licenses no dependency happens to use yet.
+unused-allowed-license = "allow"
+# Permissive licenses and MPL-2.0 only. Adding one here needs a short
+# justification in the commit message. Not allowed: GPL, LGPL, AGPL (see
+# above), SSPL, BUSL, Commons Clause and other licenses that restrict use.
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "0BSD",
+    "BSL-1.0",
+    "CC0-1.0",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "MPL-2.0",
+    "CDLA-Permissive-2.0",
+]
+
+# Lumara's own crates (MPL-2.0) are unpublished workspace members.
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "all"
+# Zero data collection: these crates exist to send usage/crash data to third
+# parties and must never enter the dependency tree, directly or transitively.
+deny = [
+    { crate = "sentry", reason = "crash reporting / telemetry is forbidden (zero data collection)" },
+    { crate = "sentry-core", reason = "crash reporting / telemetry is forbidden" },
+    { crate = "sentry-tracing", reason = "crash reporting / telemetry is forbidden" },
+    { crate = "opentelemetry", reason = "telemetry export is forbidden" },
+    { crate = "opentelemetry-otlp", reason = "telemetry export is forbidden" },
+    { crate = "opentelemetry-datadog", reason = "telemetry export is forbidden" },
+    { crate = "tracing-opentelemetry", reason = "telemetry export is forbidden" },
+    { crate = "posthog-rs", reason = "product analytics are forbidden" },
+    { crate = "segment", reason = "product analytics are forbidden" },
+    { crate = "mixpanel", reason = "product analytics are forbidden" },
+    { crate = "amplitude", reason = "product analytics are forbidden" },
+    { crate = "rudderanalytics", reason = "product analytics are forbidden" },
+    { crate = "bugsnag", reason = "crash reporting is forbidden" },
+    { crate = "rollbar", reason = "crash reporting is forbidden" },
+    { crate = "honeybadger", reason = "crash reporting is forbidden" },
+    { crate = "appsignal", reason = "telemetry is forbidden" },
+    { crate = "datadog-apm", reason = "telemetry is forbidden" },
+    { crate = "newrelic", reason = "telemetry is forbidden" },
+    { crate = "openssl", reason = "use rustls: pure Rust, works on WASM, no system library to ship" },
+    { crate = "openssl-sys", reason = "use rustls: pure Rust, works on WASM, no system library to ship" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

@@ -1,0 +1,109 @@
+# =============================================================================
+# Lumara — Cargo workspace root
+#
+# All app logic and UI is Rust. Crates are split by responsibility so that every
+# platform (webOS, Tizen, Android, Fire TV Vega, later Apple) shares one core and
+# one UI; the per-OS folders under `platforms/` only hold thin packaging glue.
+# See CLAUDE.md §4 for the layout and why each crate exists.
+# =============================================================================
+
+[workspace]
+resolver = "3"
+members = ["crates/*", "tools/*", "xtask"]
+# `cargo build` / `cargo check --target wasm32-unknown-unknown` at the root skip
+# the dev tools (xtask, the mock server); `cargo test --workspace` includes them.
+default-members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+# Mozilla Public License 2.0: see LICENSE and NOTICE. (The GPL-3.0 Jellyfin plugin is C#
+# and not part of this workspace.)
+license = "MPL-2.0"
+repository = "https://github.com/gdavidson26/Lumara-WebOS"
+homepage = "https://github.com/gdavidson26/Lumara-WebOS"
+authors = ["Lumara contributors"]
+publish = false
+
+# -----------------------------------------------------------------------------
+# Shared dependency versions. Crates opt in with `foo = { workspace = true }`,
+# so every crate always agrees on one version (smaller WASM, fewer advisories).
+# Every new dependency must pass `cargo deny check` (licenses, advisories, bans).
+# -----------------------------------------------------------------------------
+[workspace.dependencies]
+# Internal crates
+lumara-core = { path = "crates/lumara-core" }
+lumara-jellyfin = { path = "crates/lumara-jellyfin" }
+lumara-emby = { path = "crates/lumara-emby" }
+lumara-playback = { path = "crates/lumara-playback" }
+lumara-taste = { path = "crates/lumara-taste" }
+lumara-secure = { path = "crates/lumara-secure" }
+lumara-integrations = { path = "crates/lumara-integrations" }
+lumara-platform = { path = "crates/lumara-platform" }
+lumara-ui = { path = "crates/lumara-ui" }
+lumara-devtools = { path = "crates/lumara-devtools" }
+lumara-app = { path = "crates/lumara-app" }
+lumara-mock = { path = "tools/lumara-mock" }
+
+# External crates
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# UI framework. Platform renderers (web/desktop/mobile) are enabled by the
+# lumara-app binary; libraries only use the platform-neutral parts.
+dioxus = { version = "0.7", default-features = false, features = ["lib", "router"] }
+dioxus-history = "0.7"
+thiserror = "2"
+url = "2"
+toml = "0.8"
+
+# -----------------------------------------------------------------------------
+# Lints applied to every crate (each crate has `[lints] workspace = true`).
+# -----------------------------------------------------------------------------
+[workspace.lints.rust]
+# `unsafe` is denied by default; a crate that genuinely needs it (e.g. a JNI
+# bridge) must allow it locally AND document every unsafe block (CLAUDE.md §5).
+unsafe_code = "deny"
+missing_docs = "warn"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+# Panics in production code crash the app on a TV with no way to report it.
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+
+# -----------------------------------------------------------------------------
+# Build profiles
+# -----------------------------------------------------------------------------
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"
+
+# TV builds (webOS/Tizen/Vega) ship WASM over slow TV CPUs and storage: optimise
+# for size. `dx build --release` for the web uses this profile name too.
+# `strip` must stay off here: wasm-bindgen reads custom sections from the
+# binary, and wasm-opt strips everything afterwards anyway.
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"
+strip = "none"
+
+# Maintainer-only dev builds that still run fast on a real TV. Built with the
+# `devtools` feature by `cargo xtask package <os> --dev`; never published.
+[profile.devbuild]
+inherits = "release"
+debug = "line-tables-only"
+strip = "none"
+debug-assertions = true
+overflow-checks = true
+lto = "thin"
+codegen-units = 16
+incremental = true
