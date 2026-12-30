@@ -60,6 +60,7 @@ pub fn Focusable(
     let leave_id = id.clone();
     let press_id = id.clone();
 
+    let shown = try_use_context::<Shown>();
     let aria = current_attr(&role, current, pressed);
     rsx! {
         div {
@@ -108,6 +109,9 @@ pub fn Focusable(
                 }
             },
             onkeydown: move |evt: KeyboardEvent| {
+                if shown.is_some_and(|s| !*s.0.peek()) {
+                    return;
+                }
                 let key = evt.key().to_string();
                 if let Some(cb) = &onkey
                     && cb.call(key.clone())
@@ -137,6 +141,12 @@ pub fn Focusable(
         }
     }
 }
+
+/// Provided by something that hides its buttons for a while but keeps the
+/// selection on them (the player's controls). While it's `false`, a key means
+/// nothing to the button nobody can see: the screen around it gets it.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Shown(pub Signal<bool>);
 
 /// The ARIA state for "chosen" or "on", picked by role so screen readers say
 /// the right word: switches and radios are checked, other toggles pressed,

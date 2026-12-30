@@ -128,6 +128,23 @@ pub fn seek_steps(app: &AppState) -> Steps {
     }
 }
 
+/// What Left and Right do while the controls are hidden.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sideways {
+    /// Jump through the film.
+    Jump,
+    /// Bring the controls up, to go along their buttons.
+    Buttons,
+}
+
+/// The viewer's choice for Left and Right.
+pub fn sideways(app: &AppState) -> Sideways {
+    match app.choice("playback.left_right", "jump").as_str() {
+        "buttons" => Sideways::Buttons,
+        _ => Sideways::Jump,
+    }
+}
+
 /// What to do with a part people often skip.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Skip {

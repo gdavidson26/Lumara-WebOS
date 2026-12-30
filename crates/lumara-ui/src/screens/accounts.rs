@@ -5,7 +5,7 @@ use dioxus::prelude::*;
 
 use crate::app::{Route, use_initial_focus};
 use crate::components::Button;
-use crate::focus::{Focusable, TextField};
+use crate::focus::{Focusable, TextField, use_focus};
 use crate::i18n::t;
 use crate::screens::connect::StandardAppButton;
 use crate::session::use_connection;
@@ -25,13 +25,23 @@ pub fn Accounts() -> Element {
     let active = conn.active.read().clone();
     // On the person who's here: switching is what this screen is for.
     let here = active.as_ref().or(accounts.first());
-    use_initial_focus(here.map_or("accounts-add".to_string(), account_focus_id));
+    // A code scanned from another device comes first: it's why they're here.
+    let approval = use_context::<crate::approve::Approval>();
+    let scanned = use_hook(|| approval.take());
+    use_initial_focus(match &scanned {
+        Some(_) => "accounts-qc-approve".to_string(),
+        None => here.map_or("accounts-add".to_string(), account_focus_id),
+    });
+    let stay = scanned.is_some();
     let hosted = use_hook(lumara_platform::hosted::hosted_server);
 
     let accounts_empty = accounts.is_empty();
     rsx! {
         div { class: "lm-form lm-glass lm-accounts",
             h1 { "{t(\"accounts.title\")}" }
+            if let (Some(code), Some(who)) = (scanned.clone(), active.as_ref()) {
+                QuickConnectApprove { code, name: who.user_name.clone() }
+            }
             if accounts.is_empty() { p { class: "lm-form-intro", "{t(\"accounts.none\")}" } }
             for a in accounts {
                 {
@@ -45,6 +55,8 @@ pub fn Accounts() -> Element {
                                 let acc = acc.clone();
                                 spawn(async move {
                                     match conn.activate(&acc).await {
+                                        // Still approving a scanned code: now as this person.
+                                        Ok(()) if stay => {}
                                         Ok(()) => { nav.replace(Route::Home {}); }
                                         Err(e) => error.set(Some(crate::fault::error_text(&e))),
                                     }
@@ -93,7 +105,7 @@ pub fn Accounts() -> Element {
                     StandardAppButton { server }
                 }
             }
-            if active.is_some() { QuickConnectApprove {} }
+            if active.is_some() && scanned.is_none() { QuickConnectApprove {} }
             // A way out for mouse and touch (Back and Esc work too), at the
             // bottom right where a panel's closing button usually sits.
             if active.is_some() {
@@ -162,10 +174,20 @@ fn KidProfile(account: crate::session::Account) -> Element {
 
 /// Approve a Quick Connect code from another device (a TV showing a code on
 /// its sign-in screen), so it signs in without typing a password there.
+///
+/// `code` is filled in when the person scanned the other device's QR code;
+/// `name` is then who it will sign in as.
 #[component]
-fn QuickConnectApprove() -> Element {
+fn QuickConnectApprove(#[props(default)] code: String, #[props(default)] name: String) -> Element {
     let conn = use_connection();
-    let mut code = use_signal(String::new);
+    let help = if code.is_empty() {
+        t("accounts.qc_help").to_string()
+    } else {
+        t("accounts.qc_scanned").replace("{name}", &name)
+    };
+    let first = !code.is_empty();
+    let focus = use_focus();
+    let mut code = use_signal(move || code);
     let mut status = use_signal(|| None::<Result<(), ()>>);
     let mut busy = use_signal(|| false);
     let approve = Callback::new(move |_: ()| {
@@ -174,6 +196,7 @@ fn QuickConnectApprove() -> Element {
         }
         busy.set(true);
         let (c, server) = (code.peek().clone(), conn.server());
+        let focus = focus.clone();
         spawn(async move {
             let ok = match server {
                 Some(s) => s.quick_connect_authorize(&c).await.is_ok(),
@@ -183,13 +206,26 @@ fn QuickConnectApprove() -> Element {
             status.set(Some(if ok { Ok(()) } else { Err(()) }));
             if ok {
                 code.set(String::new());
+                if first {
+                    // Approve goes away with the answer; Done is what's next.
+                    focus.focus("accounts-done");
+                }
             }
         });
     });
+    // A scanned code is one errand: once it's done, only the answer stays.
+    if first && status() == Some(Ok(())) {
+        return rsx! {
+            div { class: "lm-form-section", "data-first": "true", role: "status",
+                h2 { "{t(\"accounts.qc_title\")}" }
+                p { class: "lm-form-intro", "{t(\"accounts.qc_done\")}" }
+            }
+        };
+    }
     rsx! {
-        div { class: "lm-form-section",
+        div { class: "lm-form-section", "data-first": "{first}",
             h2 { "{t(\"accounts.qc_title\")}" }
-            p { class: "lm-form-intro", "{t(\"accounts.qc_help\")}" }
+            p { class: "lm-form-intro", "{help}" }
             TextField { id: "accounts-qc-code", label: t("accounts.qc_code").to_string(), value: code(), kind: "text".to_string(),
                 autocomplete: "one-time-code".to_string(), maxlength: Some(12),
                 oninput: move |v: String| { code.set(v); status.set(None); }, onsubmit: move |_| approve.call(()) }
@@ -199,7 +235,7 @@ fn QuickConnectApprove() -> Element {
                 None => rsx! {},
             }
             div { class: "lm-form-actions",
-                Button { id: "accounts-qc-approve", label: t("accounts.qc_approve").to_string(), disabled: code().trim().is_empty() || busy(),
+                Button { id: "accounts-qc-approve", label: t("accounts.qc_approve").to_string(), primary: first, disabled: code().trim().is_empty() || busy(),
                     onactivate: move |_| approve.call(()) }
             }
         }

@@ -21,7 +21,7 @@ futures-core = { version = "0.3", default-features = false }
 # Web / TVs: reqwest compiles to the browser's fetch; no TLS stack is bundled.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 reqwest = { version = "0.13", default-features = false }
-web-sys = { version = "0.3", features = ["Window", "Navigator", "Storage", "css", "Document", "Element", "DomTokenList", "HtmlDocument", "Location", "HtmlMediaElement", "HtmlVideoElement", "Screen", "MediaQueryList", "TimeRanges", "MediaError", "WebSocket", "MessageEvent", "Event"] }
+web-sys = { version = "0.3", features = ["Window", "Navigator", "Storage", "css", "Document", "Element", "DomTokenList", "HtmlDocument", "History", "Location", "HtmlMediaElement", "HtmlVideoElement", "Screen", "MediaQueryList", "TimeRanges", "MediaError", "WebSocket", "MessageEvent", "Event"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"

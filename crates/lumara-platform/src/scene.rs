@@ -1,6 +1,6 @@
-//! What carries over from one screen to the next: the poster that was chosen
-//! coming towards the viewer while the title's page opens, and where that
-//! page's picture and name are drawn when Play is pressed.
+//! What carries over from one screen to the next: the card that was chosen
+//! turning into the picture of the title's page, and where that page's picture
+//! and name are drawn when Play is pressed.
 //!
 //! Both are drawn on top of the screens, and the screens are swapped only once
 //! that is visible (two frames later). Only `transform` and `opacity` move,
@@ -8,28 +8,87 @@
 //! is built: that keeps a 2020 LG TV busy for half a second for a title's page
 //! and up to a full second for the player.
 
-/// The poster on the control with the focus id `id` comes towards the viewer
-/// and fades once the page has arrived ([`arrived`]). `false` when there's
-/// nothing to move: no picture yet, or animations are off.
+/// The picture across the top of the page that's about to open.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Wide {
+    /// Its address, the same one the page asks for.
+    pub url: String,
+    /// A tiny blurred stand-in (a `data:` address) until it's there.
+    pub blur: Option<String>,
+}
+
+/// What a chosen card does while its page opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Move {
+    /// It becomes the page's picture: an upright poster turns onto its side in
+    /// the middle of the screen first, a wide card goes straight there. The
+    /// page is to be opened after `hold` milliseconds.
+    Turn {
+        /// How long the old screen is still seen, in milliseconds.
+        hold: u32,
+    },
+    /// It comes closer and fades: the page has no picture to become.
+    Closer,
+}
+
+/// Starts moving the picture on the control with the focus id `id`. It leaves
+/// once the page has arrived ([`arrived`]). `None` when there's nothing to
+/// move: no picture yet, or animations are off.
 ///
 /// Call it just before opening the page, while the control still exists.
-pub fn step_in(id: &str) -> bool {
-    #[cfg(target_arch = "wasm32")]
-    return web::lm_step_in(id, "");
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let _ = id;
-        false
-    }
+pub fn step_in(id: &str, wide: Option<&Wide>) -> Option<Move> {
+    start(id, "", wide)
 }
 
 /// The same for a picture that isn't a control, found by a CSS selector.
-pub fn step_in_from(selector: &str) -> bool {
+pub fn step_in_from(selector: &str, wide: Option<&Wide>) -> Option<Move> {
+    start("", selector, wide)
+}
+
+fn start(id: &str, selector: &str, wide: Option<&Wide>) -> Option<Move> {
     #[cfg(target_arch = "wasm32")]
-    return web::lm_step_in("", selector);
+    {
+        let (url, blur) = wide.map_or(("", ""), |w| (&w.url, w.blur.as_deref().unwrap_or("")));
+        // Negative: nothing moves. Whole milliseconds otherwise, or NaN for a
+        // poster that only comes closer.
+        match web::lm_step_in(id, selector, url, blur) {
+            n if n.is_nan() => Some(Move::Closer),
+            n if n < 0.0 => None,
+            n => Some(Move::Turn { hold: n as u32 }),
+        }
+    }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let _ = selector;
+        let _ = (id, selector, wide);
+        None
+    }
+}
+
+/// Whether a card is still on its way. Back takes it off the screen, and the
+/// page it was going to open isn't wanted any more.
+pub fn moving() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return web::lm_step_moving();
+    #[cfg(not(target_arch = "wasm32"))]
+    false
+}
+
+/// Remembers the card that was just selected, for [`expect`].
+pub fn select() {
+    #[cfg(target_arch = "wasm32")]
+    web::lm_step_select();
+}
+
+/// Fetches the picture of the selected card's page, so it's there when the card
+/// is chosen. It starts only when there's `room` among the other downloads, and
+/// stops when something else is selected. Answers whether to ask again in a
+/// moment. An empty address stops whatever is still on its way.
+pub fn expect(wide: &str, room: bool) -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return web::lm_step_expect(wide, room);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = (wide, room);
         false
     }
 }
@@ -92,14 +151,43 @@ const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matche
   || !!document.querySelector('[data-motion="off"]');
 const loaded = (img) => !!img && img.complete && img.naturalWidth > 0;
 
-// The poster on its way: { box, since, fading, timer }.
+const root = document.documentElement.classList;
+
+// The card on its way: { box, since, fading, timer }, and for one that turns
+// into the page's picture also { wide, dim, card, base, length, arrived, words }.
 let poster = null;
 export function lm_step_clear() {
   lm_lights_clear();
   if (!poster) return;
-  clearTimeout(poster.timer);
-  poster.box.remove();
+  const p = poster;
   poster = null;
+  clearTimeout(p.timer);
+  clearTimeout(p.dark);
+  p.box.remove();
+  root.remove('lm-stepping', 'lm-step-words');
+  if (p.card) p.card.style.visibility = '';
+  for (const a of p.words || []) a.cancel();
+}
+export function lm_step_moving() { return !!poster; }
+
+// The page picture of the card that's selected, and that card.
+let expected = null, wanted = '', chosen = null;
+export function lm_step_select() { chosen = document.activeElement; }
+export function lm_step_expect(url, room) {
+  const drop = () => { if (expected && !expected.complete) { expected.src = ''; expected = null; } };
+  if (!url || still() || !chosen || chosen !== document.activeElement) {
+    // Not while its card is on the way: the page wants the same picture.
+    if (!poster) drop();
+    return false;
+  }
+  if (expected && wanted === url) return !expected.complete;
+  if (!room) return true;
+  drop();
+  const img = expected = new Image();
+  img.src = wanted = url;
+  // Unpacked ahead of time too: a slow TV would do that as it starts moving.
+  if (img.decode) img.decode().catch(() => {});
+  return true;
 }
 // It moves for 420 ms and stays solid for the first 126 of them. A page that
 // takes longer finds it waiting, up to 2 s (a 2020 TV needs one or two for a
@@ -114,16 +202,197 @@ function fade() {
     duration: 294, delay: Math.max(0, 126 - (performance.now() - p.since)), easing: EASE, fill: 'both',
   }).onfinish = () => { if (poster === p) lm_step_clear(); };
 }
-export function lm_step_arrived() { fade(); }
-export function lm_step_in(id, selector) {
+export function lm_step_arrived() {
+  const p = poster;
+  if (!p) return;
+  if (!p.wide) { fade(); return; }
+  if (p.arrived) return;
+  p.arrived = performance.now();
+  setTimeout(() => land(p), Math.max(0, p.length - (p.arrived - p.since)));
+}
+
+// Where an image is drawn in a box it covers: its middle and its width.
+function covering(ratio, r, at) {
+  const width = Math.max(r.width, r.height * ratio), height = width / ratio;
+  return { x: r.left + (r.width - width) * at[0] + width / 2, y: r.top + (r.height - height) * at[1] + height / 2, width };
+}
+// Where the page is going to have its picture: the page's own boxes, laid out
+// unseen for a moment. A long text makes the real one a little higher, which
+// `land` puts right.
+function landing(ratio) {
+  const make = (name, into) => { const e = document.createElement('div'); e.className = name; into.appendChild(e); return e; };
+  const page = make('lm-details', document.querySelector('.lm-app') || document.body);
+  page.style.cssText = 'position: fixed; visibility: hidden; margin: 0; top: 0; left: 0; right: 0;';
+  const r = make('lm-art', make('lm-details-banner', page)).getBoundingClientRect();
+  page.remove();
+  // `object-position` of `.lm-spotlight-art img`.
+  return covering(ratio, { left: 0, top: 0, width: r.width, height: r.height }, [0.5, 0.25]);
+}
+
+// The picture is in place and the page is there: they change over, and the
+// page's words come in on top.
+function land(p) {
+  if (poster !== p || p.fading) return;
+  const img = document.querySelector('.lm-details-banner img');
+  // Its own picture may only just be asked for, and fades in when it has
+  // loaded. Not waited for long: the blurred stand-in is under it.
+  if (!(loaded(img) && Number(getComputedStyle(img).opacity) > 0.98) && performance.now() - p.arrived < 700) {
+    requestAnimationFrame(() => land(p));
+    return;
+  }
+  let late = 0;
+  if (loaded(img)) {
+    const at = place(img), to = covering(at.size[0] / at.size[1], img.getBoundingClientRect(), at.at);
+    const x = to.x - p.base.x, y = to.y - p.base.y, by = to.width / p.base.width;
+    if (at.cover && (Math.abs(x) > 1 || Math.abs(y) > 1 || Math.abs(by - 1) > 0.002)) {
+      p.wide.animate([{ transform: 'scale(' + p.k + ')' }, { transform: 'translate(' + x + 'px, ' + y + 'px) scale(' + p.k * by + ')' }],
+        { duration: 160, easing: EASE, fill: 'forwards' });
+      late = 100;
+    }
+  }
+  leave(p, late);
+}
+function leave(p, late) {
+  p.fading = true;
+  clearTimeout(p.timer);
+  clearTimeout(p.dark);
+  p.copy.remove();
+  p.wide.style.borderRadius = '0';
+  const out = { duration: 240, delay: late, easing: 'linear', fill: 'both' };
+  p.dim.animate([{ opacity: 1 }, { opacity: 0 }], out);
+  p.wide.animate([{ opacity: 1 }, { opacity: 0 }], out).onfinish = () => {
+    // The words finish by themselves.
+    if (poster === p) { p.words = null; lm_step_clear(); }
+  };
+  const body = document.querySelector('.lm-details-body');
+  if (body) {
+    const row = document.querySelector('.lm-details + *'), up = getComputedStyle(body).fontSize;
+    // Both ends name the same properties: Chromium 68 (LG 2020) refuses less.
+    const come = (e, from, delay) => e.animate([{ opacity: 0, transform: from }, { opacity: 1, transform: 'none' }],
+      { duration: 260, delay: late + delay, easing: 'cubic-bezier(0.16, 0.8, 0.3, 1)', fill: 'backwards' });
+    // One movement for all of it where every layer counts (2020 TVs).
+    const parts = p.lite ? [body] : [].slice.call(body.children);
+    p.words = parts.map((e, i) => come(e, p.lite ? 'none' : 'translateY(' + up + ')', 60 + Math.min(i, 7) * 35));
+    if (row) p.words.push(come(row, 'none', p.lite ? 60 : 260));
+  }
+  root.remove('lm-stepping', 'lm-step-words');
+}
+
+// How long it takes: an upright poster is on its side in the middle after half
+// of it, a wide card has nothing to turn.
+const TURN = 700, STRAIGHT = 440;
+// Shorter on a slow TV, where the page can't be built meanwhile (see `turn`).
+const TURN_LITE = 560, STRAIGHT_LITE = 380;
+// From here on nothing of the old screen shows.
+const DARK = 330;
+// Measured on a 65UN6950 (2020).
+const HOLD = 150;
+function turn(img, frame, r, corner, url, blur) {
+  const known = expected && expected.src === url && loaded(expected) ? expected : null;
+  const upright = r.height > r.width * 1.1;
+  // A poster has to become something in the middle of its turn. A wide card
+  // can stand in for the page's picture itself.
+  if (!known && !blur && upright) return NaN;
+  const w = window.innerWidth, h = window.innerHeight, lite = !!document.querySelector('[data-motion="lite"]');
+  const ratio = known ? known.naturalWidth / known.naturalHeight : 16 / 9, base = landing(ratio), high = base.width / ratio;
+  const make = (tag, name, css) => { const e = document.createElement(tag); e.className = name; e.style.cssText = css; return e; };
+  const px = (n) => n + 'px';
+  // A slow TV gets the moving picture at half the size, enlarged: preparing all
+  // of it held up the first 0.2 s (a 2020 LG). The page's own is sharp.
+  const k = lite ? 2 : 1;
+  const app = document.querySelector('.lm-app');
+  const box = make('div', 'lm-step', ''), dim = make('div', 'lm-step-dim', '');
+  if (app) dim.style.background = getComputedStyle(app).getPropertyValue('--lm-bg');
+  box.setAttribute('aria-hidden', 'true');
+  const wide = make('div', 'lm-step-wide', 'left:' + px(base.x - base.width / 2 / k) + ';top:' + px(base.y - high / 2 / k) + ';width:' + px(base.width / k) + ';height:' + px(high / k));
+  if (blur) wide.style.backgroundImage = 'url("' + blur + '")';
+  const picture = (src, into) => { const e = new Image(); e.decoding = 'sync'; e.alt = ''; e.src = src; into.appendChild(e); return e; };
+  // A wide card's own picture under the page's, for as long as that isn't there.
+  if (!upright && !blur) picture(img.currentSrc || img.src, wide);
+  if (known) {
+    known.alt = '';
+    wide.appendChild(known);
+    expected = null;
+  } else {
+    // It joins on the way, or once it's there.
+    const full = picture(url, wide);
+    full.decoding = 'async';
+    full.style.opacity = '0';
+    full.onload = () => { full.style.opacity = ''; full.animate([{ opacity: 0 }, { opacity: 1 }], 180); };
+  }
+  const copy = make('div', 'lm-step-poster', 'left:' + px(r.left) + ';top:' + px(r.top) + ';width:' + px(r.width) + ';height:' + px(r.height) + ';border-radius:' + corner);
+  picture(img.currentSrc || img.src, copy);
+  box.appendChild(dim); box.appendChild(copy); box.appendChild(wide);
+
+  const from = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  const to = (x, y, deg, by) => 'translate(' + x + 'px, ' + y + 'px) rotate(' + deg + 'deg) scale(' + by + ')';
+  // A 2020 TV (the ones without backdrop-filter) sets up new drawing surfaces for
+  // a wide card. It stood still for up to 0.2 s halfway because of that, so
+  // there the card waits at its place until most of it is done.
+  const hold = lite && !upright && !CSS.supports('backdrop-filter', 'blur(2px)') ? HOLD : 0;
+  const run = (e, frames, duration, delay) => e.animate(frames, { duration, delay: hold + (delay || 0), easing: 'linear', fill: 'both' });
+  const length = upright ? (lite ? TURN_LITE : TURN) : (lite ? STRAIGHT_LITE : STRAIGHT);
+  document.body.appendChild(box);
+  if (upright) {
+    // The size on its side, in the middle: half a TV's width, most of a phone's.
+    const middle = Math.min(w > h ? w * 0.5 : w * 0.86, h * 0.6 * ratio), half = length / 2, ease = 'cubic-bezier(0.4, 0, 0.2, 1)';
+    wide.style.borderRadius = px(parseFloat(corner) * base.width / middle / k);
+    run(copy, [{ transform: 'none', easing: ease }, { transform: to(w / 2 - from.x, h / 2 - from.y, 90, middle / r.height) }], half);
+    run(copy, [{ opacity: 1 }, { opacity: 0 }], half * 0.45, half * 0.38);
+    run(wide, [{ opacity: 0 }, { opacity: 1 }], half * 0.4, half * 0.26);
+    run(wide, [{ transform: to(from.x - base.x, from.y - base.y, -90, k * r.height / base.width), easing: ease },
+      { transform: to(w / 2 - base.x, h / 2 - base.y, 0, k * middle / base.width), offset: 0.5, easing: 'cubic-bezier(0.5, 0, 0.15, 1)' },
+      { transform: to(0, 0, 0, k) }], length);
+  } else {
+    // As wide as the card, or as high where the card is the less wide of the two.
+    const by = Math.max(r.width / base.width, r.height / high), pull = 'cubic-bezier(0.45, 0.05, 0.15, 1)';
+    // Not the card's own, enlarged with it: that looks far too round up close.
+    wide.style.borderRadius = px(parseFloat(corner) / Math.sqrt(by) / k);
+    run(copy, [{ transform: 'none', easing: pull }, { transform: to(base.x - from.x, base.y - from.y, 0, base.width / r.width) }], length);
+    run(copy, [{ opacity: 1 }, { opacity: 0 }], 120, 100);
+    run(wide, [{ opacity: 0 }, { opacity: 1 }], 140, 20);
+    run(wide, [{ transform: to(from.x - base.x, from.y - base.y, 0, k * by), easing: pull }, { transform: to(0, 0, 0, k) }], length);
+  }
+  // The rest of the screen steps back, and is gone when the page takes its place.
+  const dark = lite || !upright ? 200 : DARK;
+  run(dim, lite || !upright ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0 }, { opacity: 0.8, offset: 0.7 }, { opacity: 1 }], dark);
+  frame.style.visibility = 'hidden';
+  // A page this one is opened from came in the same way: it's not the one
+  // to wait for.
+  [].forEach.call(document.querySelectorAll('.lm-details[data-step]'), (e) => e.removeAttribute('data-step'));
+  root.add('lm-stepping');
+  const p = { box, copy, wide, dim, k, base, length: hold + length, lite, card: frame, since: performance.now(), fading: false, arrived: 0 };
+  // Under the dark the page may be drawn, all but its words.
+  // Not while it still moves on a slow TV, which works the styles out again.
+  p.dark = setTimeout(() => { root.add('lm-step-words'); root.remove('lm-stepping'); }, lite ? hold + length : dark + 20);
+  // A page that takes this long has a line of its own to show.
+  p.timer = setTimeout(() => leave(p, 0), 2300);
+  poster = p;
+  // Building the page keeps a slow TV from drawing for 0.2 s at a time (seen in
+  // a GPU trace of a 2020 LG), so there the picture arrives first and stands
+  // still over the work.
+  return lite ? hold + length : dark;
+}
+// -1: nothing moves. NaN: it only comes closer. Else when to open the page.
+export function lm_step_in(id, selector, url, blur) {
   lm_step_clear();
-  if (still()) return false;
+  if (still()) return -1;
   const at = document.querySelector(id ? '[data-focus-id="' + CSS.escape(id) + '"] .lm-card-art' : selector);
   const img = at && at.querySelector('img');
-  if (!loaded(img) || !img.animate) return false;
+  if (!loaded(img) || !img.animate) return -1;
   const frame = at.closest('.lm-card-frame') || at, r = frame.getBoundingClientRect();
   const w = window.innerWidth, h = window.innerHeight;
-  if (!r.width || !r.height || r.right < 0 || r.bottom < 0 || r.left > w || r.top > h) return false;
+  if (!r.width || !r.height || r.right < 0 || r.bottom < 0 || r.left > w || r.top > h) return -1;
+  // Whichever box around the picture rounds its corners.
+  let corner = '0px';
+  for (let e = img, n = 0; e && n < 4; e = e.parentElement, n++) {
+    const c = getComputedStyle(e).borderTopLeftRadius;
+    if (parseFloat(c) > 0) { corner = c; break; }
+  }
+  if (url) {
+    const hold = turn(img, frame, r, corner, url, blur);
+    if (hold >= 0) return hold;
+  }
   // A picture of its own: the page under it is taken down in a moment. The
   // same address comes straight from memory.
   const box = document.createElement('div'), copy = new Image();
@@ -136,11 +405,7 @@ export function lm_step_in(id, selector) {
   box.style.top = r.top + 'px';
   box.style.width = r.width + 'px';
   box.style.height = r.height + 'px';
-  // Whichever box around the picture rounds its corners.
-  for (let e = img, n = 0; e && n < 4; e = e.parentElement, n++) {
-    const corner = getComputedStyle(e).borderTopLeftRadius;
-    if (parseFloat(corner) > 0) { box.style.borderRadius = corner; break; }
-  }
+  box.style.borderRadius = corner;
   box.appendChild(copy);
   document.body.appendChild(box);
   // Twice as large, but never past the edges of the screen.
@@ -149,10 +414,10 @@ export function lm_step_in(id, selector) {
   box.animate([{ transform: 'none' }, { transform: 'translate(' + x + 'px, ' + y + 'px) scale(' + grow + ')' }],
     { duration: 420, easing: EASE, fill: 'both' });
   poster = { box, since: performance.now(), fading: false, timer: setTimeout(fade, 2000) };
-  return true;
+  return NaN;
 }
 
-// The dimmed scene on top: { box, since, leaving, timer }.
+// The dimmed scene on top: { box, since, moving, ready, leaving, timer }.
 let lights = null;
 function lm_lights_clear() {
   if (!lights) return;
@@ -161,10 +426,15 @@ function lm_lights_clear() {
   lights = null;
 }
 // Once the lights are down (450 ms) and the player is there. What's under it
-// looks the same, so fading it brings in the controls and nothing else.
+// looks the same, so fading it brings in the controls and nothing else. That's
+// only true once the name has arrived: a busy device draws its first frame
+// late, and by the clock alone the name was still a few pixels off and seen
+// twice.
 function lights_leave() {
   const l = lights;
   if (!l || l.leaving) return;
+  l.ready = true;
+  if (l.moving && performance.now() - l.since < 2500) return;
   l.leaving = true;
   clearTimeout(l.timer);
   l.box.animate([{ opacity: 1 }, { opacity: 0 }], {
@@ -203,7 +473,15 @@ export function lm_lights(json) {
   write(lit.stays, 'lm-lights-left', 'lm-spotlight-title');
   document.body.appendChild(box);
   // A player that never comes may not leave the screen covered.
-  lights = { box, since: performance.now(), leaving: false, timer: setTimeout(lights_leave, 3000) };
+  const l = lights = { box, since: performance.now(), moving: false, ready: false, leaving: false, timer: setTimeout(lights_leave, 3000) };
+  const name = box.querySelector('.lm-lights-name');
+  if (name && getComputedStyle(name).animationName !== 'none') {
+    l.moving = true;
+    name.addEventListener('animationend', () => {
+      l.moving = false;
+      if (l.ready && lights === l) lights_leave();
+    });
+  }
 }
 
 const rect = (r) => [r.left, r.top, r.width, r.height];
@@ -253,6 +531,9 @@ function seat(logo, title, under) {
 }
 export function lm_scene(ids, has_logo, name, under) {
   if (still()) return undefined;
+  // Play can be pressed while the page's words are still coming in: everything
+  // goes to its place first.
+  lm_step_clear();
   const scene = [].find.call(document.querySelectorAll('[data-scene]'), (e) => ids.includes(e.getAttribute('data-scene')));
   const img = scene && scene.querySelector('img');
   if (!loaded(img)) return undefined;
@@ -278,7 +559,10 @@ export function lm_scene(ids, has_logo, name, under) {
 }
 "#)]
     extern "C" {
-        pub fn lm_step_in(id: &str, selector: &str) -> bool;
+        pub fn lm_step_in(id: &str, selector: &str, wide: &str, blur: &str) -> f64;
+        pub fn lm_step_moving() -> bool;
+        pub fn lm_step_select();
+        pub fn lm_step_expect(wide: &str, room: bool) -> bool;
         pub fn lm_step_arrived();
         pub fn lm_step_clear();
         pub fn lm_lights(lit: &str);

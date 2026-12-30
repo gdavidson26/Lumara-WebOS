@@ -1,6 +1,6 @@
 //! Going from one screen to the next without losing sight of the title: its
-//! poster steps in when its page opens, and the lights go down on the page's
-//! own picture when Play is pressed.
+//! card turns into the picture of its page as that opens, and the lights go
+//! down on that picture when Play is pressed.
 //!
 //! The browser's half (finding and measuring what's on screen) is in
 //! `lumara_platform::scene`; the movements themselves are in the stylesheet.
@@ -9,11 +9,15 @@ use std::cell::{Cell, RefCell};
 
 use dioxus::prelude::*;
 use lumara_core::model::MediaItem;
+use lumara_platform::scene::{Move, Wide};
 use serde::{Deserialize, Serialize};
 
 /// How a title's page comes in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Entrance {
+    /// The card is turning into the page's picture. It lands on the page's own,
+    /// and the words come in then (`lumara_platform::scene`).
+    Turn,
     /// Its poster is on the way in front of it: the picture comes up under the
     /// poster and the words follow.
     Poster,
@@ -25,6 +29,7 @@ impl Entrance {
     /// Value of the `data-step` attribute the stylesheet keys off.
     pub fn attr(self) -> &'static str {
         match self {
+            Self::Turn => "turn",
             Self::Poster => "poster",
             Self::Words => "words",
         }
@@ -39,6 +44,8 @@ thread_local! {
     static LIGHTS: RefCell<Option<(String, Lit)>> = const { RefCell::new(None) };
     /// A screen is about to open: a second press in between opens nothing more.
     static LEAVING: Cell<bool> = const { Cell::new(false) };
+    /// Counts the cards selected so far (see [`expect`]).
+    static SELECTED: Cell<u32> = const { Cell::new(0) };
     /// Runs a step as part of the app's root component (see [`use_scenes`]).
     static IN_APP: Cell<Option<Callback<Step>>> = const { Cell::new(None) };
 }
@@ -59,52 +66,117 @@ pub fn use_scenes() {
 /// is visible. Building a screen keeps the TV busy, and what isn't drawn by
 /// then stays invisible until that's done.
 fn once_drawn(go: impl FnOnce() + 'static) {
+    after(0, || true, go);
+}
+
+/// Opens the next screen with `go` after `hold` milliseconds (two frames at
+/// least), if it's `wanted` by then.
+fn after(hold: u32, wanted: fn() -> bool, go: impl FnOnce() + 'static) {
     if LEAVING.replace(true) {
         return;
     }
+    // Taken along: the app's root, where the step runs, is above the router.
+    let router = router();
+    let from = router.current::<crate::app::Route>();
     // Not tied to the card or dialog that was pressed: it may be gone by then.
     dioxus::core::spawn_forever(async move {
         lumara_platform::perf::next_frame().await;
         lumara_platform::perf::next_frame().await;
+        if hold > 0 {
+            crate::time::sleep(std::time::Duration::from_millis(hold.into())).await;
+        }
         LEAVING.set(false);
+        if !wanted() {
+            ENTRANCE.set(None);
+            return;
+        }
         if let Some(app) = IN_APP.get() {
-            app.call(Box::new(go));
+            app.call(Box::new(move || {
+                // Another button may have opened something else by now.
+                if hold == 0 || router.current::<crate::app::Route>() == from {
+                    go();
+                } else {
+                    ENTRANCE.set(None);
+                    lumara_platform::scene::clear();
+                }
+            }));
         }
     });
 }
 
-fn enter(poster: bool) {
-    ENTRANCE.set(Some(if poster {
-        Entrance::Poster
-    } else {
-        Entrance::Words
-    }));
+/// A title's card is selected: its page's picture is fetched ahead, so the
+/// card can turn into it at once.
+///
+/// Only once it has been selected for a moment, so passing along a row fetches
+/// nothing, and never ahead of pictures that are waiting to be shown.
+pub fn expect(wide: Option<&Wide>) {
+    let turn = SELECTED.get().wrapping_add(1);
+    SELECTED.set(turn);
+    let Some(url) = wide.map(|w| w.url.clone()) else {
+        lumara_platform::scene::expect("", false);
+        return;
+    };
+    lumara_platform::scene::select();
+    dioxus::core::spawn_forever(async move {
+        loop {
+            crate::time::sleep(std::time::Duration::from_millis(350)).await;
+            if SELECTED.get() != turn
+                || !lumara_platform::scene::expect(&url, crate::pictures::has_room())
+            {
+                return;
+            }
+        }
+    });
 }
 
-/// Opens the page of the title on card `focus_id` with `go`.
-pub fn open_from_card(focus_id: &str, go: impl FnOnce() + 'static) {
-    open(lumara_platform::scene::step_in(focus_id), go);
+/// Back was pressed. Takes a card that's still on its way off the screen and
+/// keeps its page from opening; `false` when there is none.
+pub fn cancel() -> bool {
+    let on_its_way = LEAVING.get() && lumara_platform::scene::moving();
+    if on_its_way {
+        lumara_platform::scene::clear();
+    }
+    on_its_way
+}
+
+/// Opens the page of the title on card `focus_id` with `go`. The card turns
+/// into `wide`, the picture of that page.
+pub fn open_from_card(focus_id: &str, wide: Option<&Wide>, go: impl FnOnce() + 'static) {
+    // Pressed again while it's on its way.
+    if !LEAVING.get() {
+        open(lumara_platform::scene::step_in(focus_id, wide), go);
+    }
 }
 
 /// The same from a picture that isn't a card (see
 /// `lumara_platform::scene::step_in_from`).
-pub fn open_from_picture(selector: &str, go: impl FnOnce() + 'static) {
-    open(lumara_platform::scene::step_in_from(selector), go);
+pub fn open_from_picture(selector: &str, wide: Option<&Wide>, go: impl FnOnce() + 'static) {
+    if !LEAVING.get() {
+        open(lumara_platform::scene::step_in_from(selector, wide), go);
+    }
 }
 
-fn open(poster: bool, go: impl FnOnce() + 'static) {
-    enter(poster);
-    if poster { once_drawn(go) } else { go() }
+fn open(moves: Option<Move>, go: impl FnOnce() + 'static) {
+    ENTRANCE.set(Some(match moves {
+        Some(Move::Turn { .. }) => Entrance::Turn,
+        Some(Move::Closer) => Entrance::Poster,
+        None => Entrance::Words,
+    }));
+    match moves {
+        Some(Move::Turn { hold }) => after(hold, lumara_platform::scene::moving, go),
+        Some(Move::Closer) => once_drawn(go),
+        None => go(),
+    }
 }
 
 /// A title's page is about to open from a button.
 pub fn open_from_button() {
-    enter(false);
+    ENTRANCE.set(Some(Entrance::Words));
 }
 
 /// For the page that opens: how it comes in, or `None` when it wasn't opened
-/// just now (Back returns to it). `ready` says whether it's drawn; the poster
-/// melts into it from then on.
+/// just now (Back returns to it). `ready` says whether it's drawn; the card
+/// that's on its way lands on it from then on.
 pub fn use_entrance(ready: impl Fn() -> bool + 'static) -> Option<Entrance> {
     let entrance = use_hook(|| ENTRANCE.take());
     use_effect(move || {

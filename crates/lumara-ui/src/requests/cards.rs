@@ -5,8 +5,10 @@
 //! otherwise the Seerr title page.
 
 use dioxus::prelude::*;
+use lumara_core::model::{ImageKind, ImageRef};
 use lumara_core::requests::{DiscoverItem, MediaStatus, WatchlistItem};
 use lumara_integrations::DiscoverRow;
+use lumara_platform::scene::Wide;
 
 use super::{asset, gateway, status_label, use_requests};
 use crate::app::Route;
@@ -34,6 +36,13 @@ pub fn DiscoverCard(item: DiscoverItem, group: String) -> Element {
             .as_ref()
             .and_then(|s| asset(s, item.backdrop.as_deref())),
     );
+    let wide = turns_into(
+        item.item_id.as_deref(),
+        server
+            .as_ref()
+            .and_then(|s| asset(s, item.backdrop.as_deref())),
+    );
+    let ahead = wide.clone();
     let year = item.year.map(|y| y.to_string()).unwrap_or_default();
     let kind = t(if item.is_tv() {
         "requests.kind.tv"
@@ -68,10 +77,11 @@ pub fn DiscoverCard(item: DiscoverItem, group: String) -> Element {
                 if bd.is_some() {
                     backdrop.url.set(bd.clone());
                 }
+                crate::scene::expect(ahead.as_ref());
             },
             onactivate: move |_| {
                 let route = title_route(&target);
-                crate::scene::open_from_card(&card, move || { nav.push(route); });
+                crate::scene::open_from_card(&card, wide.as_ref(), move || { nav.push(route); });
             },
             div { class: "lm-card-frame",
                 PosterArt { src: poster, title: title.clone() }
@@ -105,6 +115,22 @@ pub fn PosterArt(src: Option<String>, title: String) -> Element {
 
 /// The page of a Seerr title: its library page when it's in the library,
 /// otherwise the Seerr title page.
+/// What a card turns into while its page opens: the library's own picture for a
+/// title that's in it (tag-less, see [`WatchlistCard`]), else the one that came
+/// with the card.
+fn turns_into(item_id: Option<&str>, listed: Option<String>) -> Option<Wide> {
+    let url = match item_id {
+        Some(id) => crate::media::full_width_url(&ImageRef {
+            item_id: id.to_string(),
+            kind: ImageKind::Backdrop,
+            tag: String::new(),
+            blurhash: None,
+        }),
+        None => listed,
+    };
+    url.map(|url| Wide { url, blur: None })
+}
+
 fn title_route(item: &DiscoverItem) -> Route {
     match &item.item_id {
         Some(id) => Route::Details { id: id.clone() },
@@ -225,16 +251,19 @@ pub fn WatchlistCard(item: WatchlistItem, group: String) -> Element {
     let title = item.title.clone();
     let id = format!("{group}-{}-{}", item.media_type, item.tmdb_id);
     let card = id.clone();
+    let wide = turns_into(item.item_id.as_deref(), None);
+    let ahead = wide.clone();
     let (media, tmdb, item_id) = (item.media_type.clone(), item.tmdb_id, item.item_id.clone());
     rsx! {
         Focusable { id: "{id}", group, class: "lm-card", role: "listitem",
             label: format!("{title} {year}"),
+            onfocus: move |_| crate::scene::expect(ahead.as_ref()),
             onactivate: move |_| {
                 let route = match &item_id {
                     Some(id) => Route::Details { id: id.clone() },
                     None => Route::RequestTitle { media: media.clone(), tmdb },
                 };
-                crate::scene::open_from_card(&card, move || { nav.push(route); });
+                crate::scene::open_from_card(&card, wide.as_ref(), move || { nav.push(route); });
             },
             div { class: "lm-card-frame",
                 PosterArt { src: poster, title: title.clone() }

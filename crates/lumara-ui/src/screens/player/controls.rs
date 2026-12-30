@@ -36,6 +36,8 @@ const PREVIEW_REM: f64 = 11.0;
 pub fn Chrome(prepared: Prepared, steps: Steps, onback: EventHandler<()>) -> Element {
     let ctl = use_context::<Ctl>();
     let companion = crate::companion::use_companion();
+    // Hidden, the buttons leave every key to the player.
+    use_context_provider(|| crate::focus::Shown(ctl.visible));
     use_initial_focus("player-play");
     let item = prepared.item.clone();
     let prepared_for_bookmark = prepared.clone();
@@ -826,6 +828,7 @@ fn TrackLines(named: TrackName) -> Element {
 #[component]
 fn InfoPanel(prepared: Prepared) -> Element {
     let ctl = use_context::<Ctl>();
+    let report = super::stats::use_conversion();
     let mut keep = ctl.viewing.stats;
     rsx! {
         div { class: "lm-player-menu lm-player-info lm-glass", role: "dialog", "aria-label": "{t(\"player.info\")}",
@@ -837,8 +840,8 @@ fn InfoPanel(prepared: Prepared) -> Element {
                 "{t(\"player.stats.keep\")}"
             }
             // A focusable anchor so the remote can reach and close the panel.
-            InfoFacts { prepared }
-            dl { super::stats::LiveStats {} }
+            InfoFacts { prepared: prepared.clone(), report: report.clone() }
+            dl { super::stats::LiveStats { under: (prepared, report) } }
             Focusable { id: "player-info-close", group: "player-menu".to_string(), class: "lm-menu-item", label: t("player.back").to_string(),
                 onactivate: move |_| { let mut m = ctl.menu; m.set(None); },
                 "{t(\"player.back\")}"
@@ -847,11 +850,20 @@ fn InfoPanel(prepared: Prepared) -> Element {
     }
 }
 
+/// The facts on the failure card, which has no live numbers under them.
+#[component]
+fn ProblemFacts(prepared: Prepared) -> Element {
+    let report = super::stats::use_conversion();
+    rsx! {
+        InfoFacts { prepared, report }
+    }
+}
+
 /// How the video is reaching this device (delivery, container, streams,
 /// bitrate) and why it isn't the original file, for the info panel and the
 /// failure card.
 #[component]
-fn InfoFacts(prepared: Prepared) -> Element {
+fn InfoFacts(prepared: Prepared, report: Option<lumara_core::playback::Conversion>) -> Element {
     let p = &prepared;
     let mut facts: Vec<(String, String)> = vec![(
         t("player.fact_delivery").to_string(),
@@ -873,7 +885,7 @@ fn InfoFacts(prepared: Prepared) -> Element {
             for (k, v) in facts {
                 div { key: "{k}", class: "lm-info-row", dt { "{k}" } dd { "{v}" } }
             }
-            super::stats::Tracks { prepared: prepared.clone(), brief: false }
+            super::stats::Tracks { prepared: prepared.clone(), report, brief: false }
         }
         if !p.plan.reasons.is_empty() {
             p { class: "lm-info-why", "{t(\"player.info_why\")}" }
@@ -1217,7 +1229,7 @@ pub fn Unplayable(
                 h2 { "{t(\"player.error\")}" }
                 p { "{reason}" }
                 p { class: "lm-hint", "{detail_line}" }
-                if info() { div { class: "lm-player-problem-info", InfoFacts { prepared: prepared.clone() } } }
+                if info() { div { class: "lm-player-problem-info", ProblemFacts { prepared: prepared.clone() } } }
                 div { class: "lm-form-actions",
                     if can_convert {
                         Button { id: "player-problem-convert", label: t("player.problem_convert").to_string(), primary: true,

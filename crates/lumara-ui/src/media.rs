@@ -760,9 +760,10 @@ pub fn MediaCard(
     let tags = poster_tags(&item, look.tags);
     let quality = quality_tag(&item, look.tags);
     let tag_pos = &look.tag_corner;
-    // One copy for both handlers below.
+    // One copy for the handlers below.
     let item = std::rc::Rc::new(item);
     let menu_item = item.clone();
+    let opened = item.clone();
     let card = id.clone();
     rsx! {
         Focusable {
@@ -777,6 +778,9 @@ pub fn MediaCard(
                 if bd.is_some() {
                     backdrop.url.set(bd);
                 }
+                if play_from.is_none() {
+                    crate::scene::expect(turns_into(&item).as_ref());
+                }
                 if let Some(h) = &onfocused {
                     h.call(());
                 }
@@ -788,7 +792,7 @@ pub fn MediaCard(
                     Some(start) => { nav.push(Route::Player { id: target.clone(), start }); }
                     None => {
                         let id = target.clone();
-                        crate::scene::open_from_card(&card, move || {
+                        crate::scene::open_from_card(&card, turns_into(&opened).as_ref(), move || {
                             nav.push(Route::Details { id });
                         });
                     }
@@ -853,6 +857,35 @@ pub fn LibraryCard(library: Library, group: String) -> Element {
             div { class: "lm-card-title", "{name}" }
         }
     }
+}
+
+/// The picture across a title's own page and its blurred placeholder. Under
+/// Spoiler Guard an episode's own art arrives blurred, until it's `revealed`.
+pub fn page_picture(item: &MediaItem, revealed: bool) -> (Option<String>, Option<String>) {
+    let (mut back, hash, _) = hero_images(item);
+    if !revealed
+        && spoiler_guarded(item)
+        && let Some(own) = item.backdrop.as_ref().filter(|i| i.item_id == item.id)
+    {
+        back = guarded_url(own);
+    }
+    (back, hash)
+}
+
+/// What a card turns into while `item`'s page opens. `None` for what has a page
+/// of another kind (people, lists, music) or plays at once.
+pub fn turns_into(item: &MediaItem) -> Option<lumara_platform::scene::Wide> {
+    if !matches!(
+        item.kind,
+        ItemKind::Movie | ItemKind::Series | ItemKind::Season | ItemKind::Episode
+    ) {
+        return None;
+    }
+    let (url, hash) = page_picture(item, false);
+    Some(lumara_platform::scene::Wide {
+        url: url?,
+        blur: hash.and_then(|h| placeholder_data_url(&h, 16.0 / 9.0)),
+    })
 }
 
 /// Picks the image for a hero banner: backdrop plus clear logo.

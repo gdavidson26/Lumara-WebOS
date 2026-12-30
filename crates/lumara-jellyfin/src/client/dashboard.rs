@@ -11,7 +11,7 @@
 //! Note `/Packages` uses camelCase keys, unlike the rest of the API.
 
 use lumara_core::admin::plugins::{
-    CatalogPackage, InstalledPlugin, PackageVersion, PluginPage, PluginStatus, Repository,
+    CatalogPackage, InstalledPlugin, PackageVersion, PluginPage, PluginStatus, Repository, tidy,
 };
 use lumara_core::admin::system::{FolderKind, LogFile, StorageFolder, StorageInfo, SystemOverview};
 use lumara_core::admin::tasks::{ScheduledTask, TaskRun, TaskState, TaskStatus, TaskTrigger};
@@ -333,7 +333,7 @@ impl<T: Transport> JellyfinClient<T> {
 
     pub(super) async fn plugins_impl(&self) -> CoreResult<Vec<InstalledPlugin>> {
         let list: Vec<PluginDto> = self.get("/Plugins", &[]).await?;
-        let mut out: Vec<InstalledPlugin> = list.into_iter().map(plugin).collect();
+        let mut out = tidy(list.into_iter().map(plugin).collect());
         out.sort_by_key(|p| p.name.to_lowercase());
         Ok(out)
     }

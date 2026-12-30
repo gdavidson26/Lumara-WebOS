@@ -16,9 +16,9 @@ use lumara_core::admin::plugins::{
     CatalogPackage, Repository, check_repository_url, is_official_repository, version_cmp,
 };
 
-use super::plugins::use_plugins;
+use super::plugins::{JobState, use_plugins};
 use super::use_admin;
-use crate::components::{Button, Dialog, ToggleChip};
+use crate::components::{Button, Dialog, ToggleChip, Work};
 use crate::focus::TextField;
 use crate::i18n::t;
 use crate::session::use_connection;
@@ -119,7 +119,6 @@ pub(super) fn Catalog() -> Element {
 #[component]
 fn PackageCard(package: CatalogPackage, offer: Offer) -> Element {
     let ctx = use_plugins();
-    let mut installing = ctx.installing;
     let p = package;
     let repo = p
         .versions
@@ -151,7 +150,7 @@ fn PackageCard(package: CatalogPackage, offer: Offer) -> Element {
                     Offer::Install(v) => rsx! {
                         Button { id: format!("admin-pkg-install-{}", p.guid),
                             label: t("admin.install").to_string(), aria_label: t("admin.install_named").replace("{name}", &p.name).replace("{version}", &v),
-                            onactivate: move |_| installing.set(Some(pick.clone())) }
+                            onactivate: move |_| ctx.ask(pick.clone()) }
                         span { class: "lm-hint", "{v}" }
                     },
                     Offer::Update(v) => {
@@ -159,7 +158,7 @@ fn PackageCard(package: CatalogPackage, offer: Offer) -> Element {
                         rsx! {
                         Button { id: format!("admin-pkg-update-{}", p.guid), primary: true,
                             label: t("admin.update").to_string(), aria_label: t("admin.update_named_to").replace("{name}", &p.name).replace("{version}", &v),
-                            onactivate: move |_| installing.set(Some(pick.clone())) }
+                            onactivate: move |_| ctx.ask(pick.clone()) }
                         span { class: "lm-hint", "{note}" }
                         }
                     },
@@ -180,10 +179,7 @@ fn PackageCard(package: CatalogPackage, offer: Offer) -> Element {
 pub(super) fn InstallDialog() -> Element {
     let ctx = use_plugins();
     let admin = use_admin();
-    let conn = use_connection();
     let mut installing = ctx.installing;
-    // Hooks before any early return.
-    let mut busy = use_signal(|| false);
     let Some(p) = installing.read().clone() else {
         return rsx! {};
     };
@@ -197,50 +193,77 @@ pub(super) fn InstallDialog() -> Element {
         return rsx! {};
     };
     let official = is_official_repository(&build.repository_url);
+    // They just pressed Update or Install, so OK again goes ahead. Only a new
+    // plugin from someone else starts on Cancel: that's the moment to read who
+    // it's from, since it will run with full access to the server.
+    let known = ctx
+        .installed
+        .peek()
+        .iter()
+        .flatten()
+        .flatten()
+        .any(|i| i.id.eq_ignore_ascii_case(&p.guid));
+    let initial = if official || known {
+        "admin-install-go"
+    } else {
+        "admin-install-cancel"
+    };
     let warning = t("admin.install_third_party").replace("{repo}", &build.repository_name);
     let title = t("admin.install_title")
         .replace("{name}", &p.name)
         .replace("{v}", &build.version);
+    let state = ctx
+        .job
+        .read()
+        .as_ref()
+        .filter(|j| j.guid == p.guid)
+        .map(|j| j.state);
+    let (work, line) = match state {
+        Some(JobState::Running) => (Work::Running, "admin.install_running"),
+        Some(JobState::Slow) => (Work::Running, "admin.install_slow"),
+        Some(JobState::Done) => (Work::Done, "admin.install_done"),
+        Some(JobState::Failed) => (Work::Idle, "admin.install_failed"),
+        None => (Work::Idle, "admin.install_body"),
+    };
+    let failed = state == Some(JobState::Failed);
+    let label = match (work, failed) {
+        (Work::Running, _) => "admin.install_busy",
+        (Work::Done, _) => "admin.installed",
+        (Work::Idle, true) => "admin.install_again",
+        (Work::Idle, false) => "admin.install",
+    };
+    let line = if state.is_none() && !official {
+        warning
+    } else {
+        t(line).replace("{name}", &p.name)
+    };
+    let class = match state {
+        None if !official => "lm-dialog-text lm-admin-warning",
+        Some(JobState::Failed) => "lm-dialog-text lm-form-error",
+        _ => "lm-dialog-text",
+    };
+    // Closing doesn't stop the server, so it isn't called Cancel by then.
+    let leave = if work == Work::Idle {
+        "reviews.cancel"
+    } else {
+        "dialog.close"
+    };
     let go = {
         let (name, guid, repo) = (p.name.clone(), p.guid.clone(), build.repository_url.clone());
-        move |_| {
-            if *busy.peek() {
-                return;
-            }
-            busy.set(true);
-            let (name, guid, repo) = (name.clone(), guid.clone(), repo.clone());
-            let mut message = ctx.message;
-            spawn(async move {
-                let Some(server) = conn.server() else { return };
-                let key = match server.install_package(&name, &guid, &repo).await {
-                    Ok(()) => "admin.installing",
-                    Err(_) => "admin.install_failed",
-                };
-                message.set(Some(t(key).replace("{name}", &name)));
-                // The server downloads in the background; look again after a
-                // moment so the plugin and the restart banner show up.
-                crate::time::sleep(std::time::Duration::from_secs(4)).await;
-                ctx.reload_installed();
-                installing.set(None);
-            });
-        }
+        move |_| ctx.install(name.clone(), guid.clone(), repo.clone())
     };
     rsx! {
-        Dialog { scope: "admin-install".to_string(), title, initial: "admin-install-cancel".to_string(),
+        Dialog { scope: "admin-install".to_string(), title, initial: initial.to_string(),
             onclose: move |_| installing.set(None),
-            if official {
-                p { class: "lm-dialog-text", "{t(\"admin.install_body\")}" }
-            } else {
-                p { class: "lm-dialog-text lm-admin-warning", "{warning}" }
-            }
+            p { class, role: if failed { "alert" } else { "status" }, "{line}" }
             if !build.changelog.trim().is_empty() {
                 pre { class: "lm-dialog-text lm-admin-changelog", "{build.changelog.trim()}" }
             }
             div { class: "lm-form-actions",
-                Button { id: "admin-install-go", group: "admin-install".to_string(), primary: true, disabled: busy(),
-                    label: t("admin.install").to_string(), onactivate: go }
+                Button { id: "admin-install-go", group: "admin-install".to_string(), primary: true, work,
+                    label: t(label).to_string(), onactivate: go }
                 Button { id: "admin-install-cancel", group: "admin-install".to_string(),
-                    label: t("reviews.cancel").to_string(), onactivate: move |_| installing.set(None) }
+                    label: t(leave).to_string(), onactivate: move |_| installing.set(None) }
             }
         }
     }

@@ -12,11 +12,13 @@ are tagged `webos-v<version>`.
 - **Slow connections:** When your connection can't keep up with a video, Lumara says how fast it is and offers a Lower quality button, instead of a loading circle that never ends. The original stays the default.
 - **Player:** 4K, HDR10, Dolby Vision, Dolby Atmos and DTS:X badges sit beside the title and say what you're really getting, so a Dolby Vision film your TV shows in HDR10 says HDR10. Settings can turn them off.
 - **Player:** When a film or episode starts, its age rating (PG-13, TV-MA and so on) slides into the corner for a few seconds. Settings can turn it off.
+- **Player:** A new setting, Left and right buttons, lets the arrows go along the player's buttons instead of jumping through the film. It's under Settings > Playback, and jumping stays the default.
 
 ### Improvements
 
 - **Pressing Play:** The title goes straight to the top corner, where the player shows it, instead of stopping in the middle first.
 - **Requests:** An approved request says "Requested", with a film's cinema and digital release dates or a show's next episode under it. The dates need Companion plugin 1.4.0 on your server.
+- **Opening a title:** An upright poster turns onto its side and becomes the title's wide picture, which grows into the page before the words come in. Cards that are already wide, like Continue watching, go straight there.
 
 ### Fixes
 
@@ -26,6 +28,15 @@ are tagged `webos-v<version>`.
 - **Playback:** Leaving a film the server is converting takes half a second at most, down from almost two.
 - **Subtitles:** They step aside while you look for a spot on the timeline, so the time no longer covers them.
 - **Home:** The clock and your name stay readable over bright artwork, and letters like g and y in the banner's title are no longer cut off.
+- **Player:** The age rating at the start slides all the way back behind its line. Short ones like PG stopped halfway and vanished.
+- **Details:** Scores from IMDb, Rotten Tomatoes and others are back in their place under About. They had moved to the corner of the page.
+- **Quick Connect:** Scanning the code on a TV opens Lumara's own approval page where Lumara is the server's web app, with the code filled in and the name it will sign in as. It used to open the standard Jellyfin app, and people had to switch back. It needs the current Companion plugin on your server.
+- **Player:** Playback info lists the picture's size once. A second line appears only when the size on screen differs from the file's.
+- **Player:** The title's logo no longer shows twice for a moment on its way to the corner when a film starts on a busy device.
+- **Patch notes:** Opening an update from the notifications starts on its version number. On a TV the whole page fits the screen, so the bottom of the notes is no longer cut off.
+- **Plugins:** Updating a plugin asks with Install selected, so pressing OK twice updates it. The button fills up while the server installs it and says when it's done, then the selection moves to Restart. It used to start on Cancel and gray out.
+- **Player:** With the controls hidden, OK, the wheel of a Magic Remote and the space bar always pause and play. OK used to press the button used last, which could open the subtitles instead. That button is still remembered when an arrow brings the controls back.
+- **Plugins:** The Server screen no longer stops responding after an update. Jellyfin can list the new version twice until it restarts, and each plugin now shows once.
 
 ## 1.0.1 (2026-12-29)
 

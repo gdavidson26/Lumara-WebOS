@@ -68,6 +68,37 @@ pub fn hosted_server() -> Option<HostedServer> {
     }
 }
 
+/// The Quick Connect code in a page address's fragment
+/// (`#/quickconnect?code=350218`, the form Jellyfin's own web app uses too).
+/// Anything but a short run of digits is ignored.
+pub fn quick_connect_code(fragment: &str) -> Option<&str> {
+    let code = fragment.strip_prefix("#/quickconnect?code=")?;
+    let plain = (1..=12).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_digit());
+    plain.then_some(code)
+}
+
+/// The code another device's QR code opened this page with, if any.
+///
+/// Also takes it out of the address bar, so reloading or bookmarking the page
+/// opens plain Lumara instead of asking about an expired code again.
+pub fn take_quick_connect_code() -> Option<String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        hosted_server()?;
+        let window = web_sys::window()?;
+        let location = window.location();
+        let code = quick_connect_code(&location.hash().ok()?)?.to_string();
+        if let (Ok(history), Ok(path)) = (window.history(), location.pathname()) {
+            let _ = history.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&path));
+        }
+        Some(code)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        None
+    }
+}
+
 /// Switches this browser to the standard Jellyfin web app and goes there.
 ///
 /// In Replace mode the cookie makes the server keep opening the standard app
@@ -139,6 +170,25 @@ mod tests {
         assert_eq!(s.address, "http://192.168.1.20:8096/jellyfin");
         assert_eq!(s.base_path, "/jellyfin");
         assert_eq!(s.standard_app_path(), "/jellyfin/web/");
+    }
+
+    #[test]
+    fn quick_connect_codes_are_digits_only() {
+        assert_eq!(
+            quick_connect_code("#/quickconnect?code=000123"),
+            Some("000123")
+        );
+        for other in [
+            "",
+            "#/home",
+            "#/quickconnect",
+            "#/quickconnect?code=",
+            "#/quickconnect?code=12a",
+            "#/quickconnect?code=123&x=1",
+            "#/quickconnect?code=1234567890123",
+        ] {
+            assert_eq!(quick_connect_code(other), None, "{other}");
+        }
     }
 
     #[test]

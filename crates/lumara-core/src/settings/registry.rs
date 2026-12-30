@@ -562,6 +562,17 @@ const SEEK_STEP_OPTIONS: &[ChoiceOption] = &[
     },
 ];
 
+const LEFT_RIGHT_OPTIONS: &[ChoiceOption] = &[
+    ChoiceOption {
+        id: "jump",
+        label_key: "settings.playback.left_right.jump",
+    },
+    ChoiceOption {
+        id: "buttons",
+        label_key: "settings.playback.left_right.buttons",
+    },
+];
+
 const SEEK_BACK_OPTIONS: &[ChoiceOption] = &[
     ChoiceOption {
         id: "same",
@@ -1304,6 +1315,18 @@ static SETTINGS: &[SettingDef] = &[
         scopes: ScopeMask::GLOBAL_PROFILE,
         label_key: "settings.playback.seek_back",
         help_key: "settings.playback.seek_back.help",
+    },
+    SettingDef {
+        id: "playback.left_right",
+        section: Section::Playback,
+        kind: SettingKind::Choice(LEFT_RIGHT_OPTIONS),
+        default: DefaultValue::Choice("jump"),
+        platform_defaults: &[],
+        platforms: PlatformFilter::All,
+        requires: None,
+        scopes: ScopeMask::GLOBAL_PROFILE,
+        label_key: "settings.playback.left_right",
+        help_key: "settings.playback.left_right.help",
     },
     SettingDef {
         id: "playback.skip_segments",

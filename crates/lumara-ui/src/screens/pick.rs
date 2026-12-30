@@ -173,8 +173,14 @@ pub fn PickDialog(query: ItemQuery, onclose: EventHandler<()>) -> Element {
     let focus = use_focus();
     let open_page = use_callback(move |id: String| {
         let focus = focus.clone();
+        let wide = picks
+            .peek()
+            .now
+            .as_ref()
+            .and_then(|(_, item)| crate::media::turns_into(item));
         crate::scene::open_from_picture(
             ".lm-pick-poster:not([data-state=\"next\"]):not([data-state=\"out\"])",
+            wide.as_ref(),
             move || {
                 focus.leave_modal("pick");
                 onclose.call(());

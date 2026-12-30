@@ -162,6 +162,8 @@ plugin.Requests = { Page: 1, TotalPages: 1, Results: [
   asked(5, 'No Date Yet', {}),
 ] };
 plugin['Requests/Title/movie/900'] = titlePage(false);
+plugin.Info = { Version: '1.4.0.12' };
+plugin['Ratings/m-bbb'] = { Configured: true, Ratings: [{ Source: 'imdb', Label: 'IMDb', Value: '7.4' }, { Source: 'tomatoes', Label: 'Rotten Tomatoes', Value: '92%' }] };
 const seerr = createServer((req, res) => {
   const path = (/^\/Lumara\/([^?]*)/.exec(req.url) || [])[1];
   if (path === 'Requests/1/cancel') {
@@ -458,6 +460,85 @@ try {
         is('the artwork is put away', await evaluate(`!document.querySelector('.lm-opening-art')`), 'still there');
         await back(); await back();
       }),
+    // OK, Space and the wheel while the controls are hidden, and the button they
+    // come back on. Then the same with Left and Right set to go along them.
+    ...['jump', 'buttons'].map((way) => run(`bare ${way}`, choices({ 'playback.controls_hide': '3', 'playback.left_right': way }), async ({ v, send, evaluate, until, playing, focused, ok, down, up, right, left, back, is }) => {
+      const hidden = () => until('the controls to hide', `document.querySelector('.lm-player').getAttribute('data-controls') === 'hidden'`, 9000);
+      const shown = () => evaluate(`document.querySelector('.lm-player').getAttribute('data-controls') === 'shown'`), paused = () => evaluate(`${v}.paused`);
+      const go = async (id) => { for (let i = 0; i < 9 && await focused() !== id; i++) await right(); };
+      const menu = () => evaluate(`!!document.querySelector('.lm-player-menu')`);
+      const space = async () => { for (const type of ['rawKeyDown', 'char', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32, ...(type === 'char' ? { text: ' ' } : {}) }); await sleep(300); };
+      await evaluate(`window.__lumaraGo('/play/m-bbb/0')`);
+      await playing('film playing');
+      await evaluate(`${v}.loop = true; window.__seeks = 0; ${v}.addEventListener('seeking', function () { if (${v}.currentTime > 0.3) window.__seeks += 1; })`);
+      await until('Play selected', `document.activeElement.getAttribute('data-focus-id') === 'player-play'`, 5000);
+      await go('player-subs');
+      is('the subtitles are selected', await focused() === 'player-subs', await focused());
+      await hidden();
+      await sleep(800);
+      await ok();
+      await sleep(250);
+      is('OK pauses, and opens nothing', await paused() && !(await menu()) && await shown(), `${await focused()}`);
+      is('with Play selected', await focused() === 'player-play', await focused());
+      await ok();
+      await sleep(250);
+      is('so OK plays again', !(await paused()) && !(await menu()), await focused());
+      await hidden();
+      await sleep(800);
+      await down();
+      is('Down shows the controls on the button used last', await shown() && await focused() === 'player-subs', await focused());
+      await ok();
+      await until('its menu', `!!document.querySelector('.lm-player-menu')`, 4000);
+      is('where OK presses it', true, await focused());
+      await back();
+      await sleep(300);
+      is('and Back leaves it selected', await focused() === 'player-subs', await focused());
+      await hidden();
+      await sleep(800);
+      await space();
+      is('Space pauses too', await paused() && !(await menu()) && await focused() === 'player-play', await focused());
+      await space();
+      is('and plays', !(await paused()), await focused());
+      await hidden();
+      await sleep(800);
+      // The wheel of a Magic Remote: the pointer moves a little, then clicks.
+      const on = JSON.parse(await evaluate(`(function (r) { return JSON.stringify([r.left + r.width / 2, r.top + r.height / 2]); })(document.querySelector('[data-focus-id="player-subs"]').getBoundingClientRect())`));
+      const mouse = (type, x, y, more = {}) => send('Input.dispatchMouseEvent', { type, x, y, ...more });
+      await mouse('mouseMoved', on[0] - 4, on[1]); await mouse('mouseMoved', on[0], on[1]); await sleep(40);
+      await mouse('mousePressed', on[0], on[1], { button: 'left', clickCount: 1 }); await mouse('mouseReleased', on[0], on[1], { button: 'left', clickCount: 1 });
+      await sleep(300);
+      is('the wheel pauses as well, wherever the pointer is', await paused() && !(await menu()), `paused ${await paused()}`);
+      await sleep(300);
+      await mouse('mouseMoved', on[0] + 2, on[1]); await sleep(60);
+      await mouse('mousePressed', on[0], on[1], { button: 'left', clickCount: 1 }); await mouse('mouseReleased', on[0], on[1], { button: 'left', clickCount: 1 });
+      await sleep(300);
+      is('and once the controls stand there it clicks the button', await menu(), await focused());
+      await back();
+      await sleep(300);
+      await evaluate(`${v}.play()`);
+      await hidden();
+      await sleep(800);
+      const seeks = await evaluate('window.__seeks');
+      await right();
+      await sleep(900);
+      if (way === 'jump') {
+        is('Right jumps, on the bar', await evaluate('window.__seeks') > seeks && await focused() === 'player-scrub', await focused());
+        await down();
+        is('and Down goes back to the button used last', await focused() === 'player-subs', await focused());
+      } else {
+        is('Right shows the controls and does not jump', await evaluate('window.__seeks') === seeks && await shown() && await focused() === 'player-subs', await focused());
+        await left();
+        is('then Left goes along the buttons', await focused() === 'player-audio' && await evaluate('window.__seeks') === seeks, await focused());
+        await up();
+        is('and Up reaches the bar', await focused() === 'player-scrub', await focused());
+        await hidden();
+        await sleep(800);
+        await left();
+        await sleep(600);
+        is('from there Left shows the buttons again', await evaluate('window.__seeks') === seeks && await focused() === 'player-audio', await focused());
+      }
+    })),
+
     run('converted', choices({}), async ({ evaluate, until, playing, text, focused, ok, back, down, click, shot, is }) => {
       await evaluate(`window.__lumaraGo('/play/m-bbb/0')`);
       await playing('film playing');
@@ -467,6 +548,9 @@ try {
       await until('what the server says', `/AAC/.test([].map.call(document.querySelectorAll('${rows}'), function (e) { return e.innerText; }).join())`, 6000);
       const lines = JSON.parse(await evaluate(`JSON.stringify([].map.call(document.querySelectorAll('${rows}'), function (e) { return e.innerText + '|' + e.dataset.converted; }))`));
       is('the picture is the original', lines[0] === 'Original · 62.3 Mbps|false', lines[0]);
+      const film = await evaluate(`(function (v) { return v.videoWidth + '×' + v.videoHeight; })(document.querySelector('video'))`);
+      const facts = await text('.lm-player-info');
+      is('the size of the picture is there once', facts.split(film).length === 2 && facts.includes('Picture size') !== facts.split('\n').some((l) => l.includes(film) && l.includes('-bit')), `${film}: ${facts.replace(/\s+/g, ' ').slice(0, 260)}`);
       is('the sound says what it becomes', lines[1] === 'Converted to AAC 5.1 · 640 kbps|true', lines[1]);
       const box = JSON.parse(await evaluate(`(function (e) { var r = e.getBoundingClientRect(); return JSON.stringify({ top: r.top, bottom: r.bottom, over: e.scrollHeight - e.clientHeight, wide: e.scrollWidth - e.clientWidth }); })(document.querySelector('.lm-player-info'))`));
       is('it fits on the screen', box.top >= 0 && box.bottom <= 1080 && box.wide <= 0, JSON.stringify(box));
@@ -798,11 +882,17 @@ try {
       await ok();
       await until('its patch notes', `!!document.querySelector('.lm-notes-text li')`);
       await sleep(500);
-      is('the notes can be read at once', await focused() === 'notes-text', await focused());
+      is('the version is selected', /^notes-version-/.test(await focused()), await focused());
+      const whole = `(function () { var r = document.querySelector('.lm-notes').getBoundingClientRect(), t = document.querySelector('.lm-notes-text').getBoundingClientRect(); return JSON.stringify({ page: Math.round(window.scrollY), top: Math.round(r.top), bottom: Math.round(r.bottom), text: Math.round(t.height), high: window.innerHeight, fits: window.scrollY === 0 && r.bottom <= window.innerHeight && t.height > 150 }); })()`;
       const heading = () => evaluate(`document.querySelector('.lm-notes h1').innerText`);
       const said = (update.match(/updated to (?:test build )?([\d.]+)/) || [])[1];
       is('the notes are of that update, by number', !!said && (await heading()).endsWith(said), `${update.slice(0, 60)} / ${await heading()}`);
       await shot('patch-notes');
+      await down();
+      await sleep(600);
+      is('down goes to the notes, and nothing is cut off', await focused() === 'notes-text' && JSON.parse(await evaluate(whole)).fits, `${await focused()} ${await evaluate(whole)}`);
+      await up();
+      is('up goes back to the version', /^notes-version-/.test(await focused()), await focused());
       await back();
       await until('the notifications again', `!!document.querySelector('.lm-notices') && !document.querySelector('.lm-notes-text')`);
       await sleep(400);
@@ -811,8 +901,11 @@ try {
       // a build with version numbers.
       const long = /^test/.test((update.match(/updated to (test )?/) || [])[1] || '') ? '56' : '1.0.0';
       await evaluate(`window.__lumaraGo('/whats-new/${long}')`);
-      await until('long notes', `document.querySelectorAll('.lm-notes-text li').length > 8 && document.activeElement.getAttribute('data-focus-id') === 'notes-text'`);
-      await sleep(300);
+      await until('long notes', `document.querySelectorAll('.lm-notes-text li').length > 8 && /^notes-version-/.test(document.activeElement.getAttribute('data-focus-id') || '')`);
+      await down();
+      await sleep(600);
+      is('long notes fit the screen too', JSON.parse(await evaluate(whole)).fits, await evaluate(whole));
+      await shot('long-notes');
       const at = `Math.round(document.querySelector('.lm-notes-text').scrollTop)`;
       await down();
       await down();
@@ -1049,20 +1142,34 @@ try {
       is('and said aloud', rows[0].dates.every((d) => rows[0].label.includes(d)), rows[0].label);
     }, `http://127.0.0.1:${seerr.address().port}`),
 
+    // Scores from the plugin, in the list under About.
+    run('scores', choices({}), async ({ evaluate, until, shot, is }) => {
+      await until('Discover in the bar', `!!document.querySelector('[data-focus-id="nav-discover"]')`);
+      await evaluate(`window.__lumaraGo('/item/m-bbb')`);
+      await until('the scores', `document.querySelectorAll('.lm-ratings .lm-rating').length === 2`);
+      await evaluate(`document.querySelector('.lm-ratings').scrollIntoView({ block: 'center' })`);
+      await sleep(500);
+      await shot('scores');
+      const at = JSON.parse(await evaluate(`(function () { var l = document.querySelector('.lm-ratings').getBoundingClientRect(), b = [].map.call(document.querySelectorAll('.lm-ratings .lm-rating'), function (e) { return e.getBoundingClientRect(); });
+        return JSON.stringify({ inside: b.every(function (r) { return r.width > 0 && r.left >= l.left - 1 && r.right <= l.right + 1 && r.top >= l.top - 1 && r.bottom <= l.bottom + 1; }), apart: b[1].left >= b[0].right || b[1].top >= b[0].bottom }); })()`));
+      is('the scores stand side by side in their own list', at.inside && at.apart, JSON.stringify(at));
+    }, `http://127.0.0.1:${seerr.address().port}`),
+
     // The age rating, once the controls have gone for the first time.
     run('rating', choices({ 'playback.controls_hide': '3', 'appearance.motion': 'standard' }), async ({ v, evaluate, until, playing, shot, key, is }) => {
-      const now = async () => JSON.parse(await evaluate(`(function () { var e = document.querySelector('.lm-rating'); if (!e) return 'null';
-        var b = e.getBoundingClientRect(), l = e.querySelector('.lm-rating-line').getBoundingClientRect(), t = e.querySelector('.lm-rating-text');
-        return JSON.stringify({ text: t.innerText, label: e.getAttribute('aria-label'), left: b.left, top: b.top, line: l.height, full: b.height, color: getComputedStyle(e.querySelector('.lm-rating-line')).backgroundColor,
+      const now = async () => JSON.parse(await evaluate(`(function () { var e = document.querySelector('.lm-age-rating'); if (!e) return 'null';
+        var b = e.getBoundingClientRect(), l = e.querySelector('.lm-age-rating-line').getBoundingClientRect(), t = e.querySelector('.lm-age-rating-text');
+        return JSON.stringify({ text: t.innerText, label: e.getAttribute('aria-label'), left: b.left, top: b.top, line: l.height, full: b.height, color: getComputedStyle(e.querySelector('.lm-age-rating-line')).backgroundColor,
           slid: new DOMMatrix(getComputedStyle(t).transform).m41, hidden: document.querySelector('.lm-player').getAttribute('data-controls'), op: +getComputedStyle(document.querySelector('.lm-player-chrome')).opacity }); })()`));
       // Every frame from its first to its last.
       const film = async (open, step) => {
         await open();
         await playing(step);
         const early = await now();
-        await evaluate(`window.__seen = []; (function look() { var e = document.querySelector('.lm-rating'); if (e) { var l = e.querySelector('.lm-rating-line').getBoundingClientRect();
-          window.__seen.push([performance.now(), l.height / e.getBoundingClientRect().height, new DOMMatrix(getComputedStyle(e.querySelector('.lm-rating-text')).transform).m41]); } window.__looking = requestAnimationFrame(look); })()`);
-        await until(`the rating of ${step}`, `!!document.querySelector('.lm-rating')`);
+        await evaluate(`window.__seen = []; (function look() { var e = document.querySelector('.lm-age-rating'); if (e) { var l = e.querySelector('.lm-age-rating-line').getBoundingClientRect();
+          window.__seen.push([performance.now(), l.height / e.getBoundingClientRect().height, new DOMMatrix(getComputedStyle(e.querySelector('.lm-age-rating-text')).transform).m41,
+            Math.max(0, e.querySelector('.lm-age-rating-text').getBoundingClientRect().right - e.querySelector('.lm-age-rating-clip').getBoundingClientRect().left)]); } window.__looking = requestAnimationFrame(look); })()`);
+        await until(`the rating of ${step}`, `!!document.querySelector('.lm-age-rating')`);
         await sleep(1200);
         return { early, at: await now() };
       };
@@ -1070,11 +1177,13 @@ try {
       await shot('rating');
       is('not before the controls have gone', !first.early && first.at.hidden === 'hidden' && first.at.op < 0.02, `${first.at.hidden}, controls at ${first.at.op}`);
       is('its rating, said in full', first.at.text === 'PG' && first.at.label === 'Rated PG', `${first.at.text}, ${first.at.label}`);
-      await until('it leaves', `!document.querySelector('.lm-rating')`, 6000);
+      await until('it leaves', `!document.querySelector('.lm-age-rating')`, 6000);
       const seen = JSON.parse(await evaluate('JSON.stringify(window.__seen)'));
       const length = seen[seen.length - 1][0] - seen[0][0], peak = seen.findIndex((s) => s[1] > 0.99 && Math.abs(s[2]) < 0.5);
       is('the line grows, the rating slides out, both go back', seen[0][1] < 0.6 && seen[0][2] < -20 && peak > 0 && seen[seen.length - 1][1] < 0.3 && seen[seen.length - 1][2] < -20 && length > 4500 && length < 5600,
         `${seen.length} frames in ${Math.round(length)} ms, line ${seen[0][1].toFixed(2)} to 1 to ${seen[seen.length - 1][1].toFixed(2)}`);
+      // Short ratings ("PG", "15") used to stop halfway and then vanish.
+      is('all of it comes from behind the line and goes back there', seen[0][3] < 1 && seen[seen.length - 1][3] < 1, `${seen[0][3].toFixed(1)} px showing at first, ${seen[seen.length - 1][3].toFixed(1)} at the end`);
       // The clip is short: back to its beginning for a second look.
       await evaluate(`${v}.currentTime = 0.5`);
       await key(40, 'ArrowDown');
@@ -1098,7 +1207,7 @@ try {
       await playing('the film');
       await until('the controls gone', `document.querySelector('.lm-player').getAttribute('data-controls') === 'hidden'`, 9000);
       await sleep(1500);
-      is('nothing shows', !await evaluate(`!!document.querySelector('.lm-rating')`), 'no rating');
+      is('nothing shows', !await evaluate(`!!document.querySelector('.lm-age-rating')`), 'no rating');
     }),
 
     // What's playing, in words beside the title: what the screen shows, not
@@ -1206,32 +1315,46 @@ try {
         const steps = (list) => list.slice(1).map((b, i) => Math.max(...b.map((n, k) => Math.abs(n - list[i][k]))));
 
         await until('something focused', `!!document.activeElement.getAttribute('data-focus-id')`);
-        for (let i = 0; i < 4 && !/-m-/.test(await focused()); i++) await down();
+        // An upright poster, with the keys: rows of wide cards come first.
+        for (let i = 0; i < 12 && !await evaluate(`/-m-/.test(document.activeElement.getAttribute('data-focus-id')) && !document.activeElement.classList.contains('lm-card-landscape')`); i++) await down();
         await right();
         await until('its poster', `(function () { var i = document.activeElement.querySelector('.lm-card-art img'); return i && i.complete && i.naturalWidth > 0; })()`);
         await sleep(500);
         const card = JSON.parse(await evaluate(`(function () { var r = document.activeElement.querySelector('.lm-card-frame').getBoundingClientRect(); return JSON.stringify([r.left, r.top, r.width, r.height]); })()`));
-        const open = await watch(1500, ok);
-        const poster = open.filter((f) => f.poster), last = open[open.length - 1];
-        const page = open.find((f) => f.body);
+        const open = await watch(2600, ok), last = open[open.length - 1], page = open.find((f) => f.body);
+        // What every way of opening has in common, with the frames it's on
+        // screen: it starts on the card and ends on the page's own picture.
+        const lands = (from, seen, card, upright) => {
+          if (process.env.FRAMES) for (const f of seen) if (f.poster || f.wide || f.body) console.log(f.at, JSON.stringify([f.poster && [round(f.poster.box), f.poster.shown], f.wide && [round(f.wide.box), f.wide.shown, f.wide.angle], f.dim && f.dim.shown, f.body && f.body.shown, f.words.map((o) => o).join(','), f.art && [round(f.art.box), f.art.shown]]));
+          const way = seen.filter((f) => f.wide), end = seen[seen.length - 1], mid = way.map((f) => ({ x: f.wide.box[0] + f.wide.box[2] / 2, y: f.wide.box[1] + f.wide.box[3] / 2, w: f.wide.box[2], at: f.at, angle: f.wide.angle }));
+          const first = seen.find((f) => f.poster);
+          is(`${from}: it starts where the card was`, first && near(first.poster.box, card, 14), `card ${round(card)}, first ${first && round(first.poster.box)}`);
+          is(`${from}: its pictures are there`, seen.every((f) => f.posterReady) && way.some((f) => f.wide.whole), `${way.filter((f) => f.wide.whole).length} of ${way.length} frames with the page's`);
+          const empty = seen.filter((f) => f.at >= first.at && !(f.poster && f.poster.shown > 0.35) && !(f.wide && f.wide.shown > 0.35) && !(f.art && f.art.shown > 0.35));
+          is(`${from}: it can always be seen`, empty.length === 0, `${empty.length} frames without`);
+          const resting = way.filter((f) => f.art && f.wide.shown > 0.99).pop();
+          is(`${from}: it lands on the page's own picture`, resting && near(resting.wide.box, end.art.box, 6), `${resting && round(resting.wide.box)} on ${round(end.art.box)}`);
+          is(`${from}: nothing is left of it`, !end.wide && !end.poster && !end.dim, `gone ${Math.round((way[way.length - 1] || first).at - first.at)} ms after it started`);
+          is(`${from}: the old screen is gone before the page comes`, !seen.some((f) => f.body && f.body.shown > 0.02 && f.dim && f.dim.shown < 0.98 && f.wide && f.wide.shown > 0.99), 'nothing shows through');
+          const early = seen.filter((f) => f.wide && f.wide.shown > 0.99 && f.words.some((o) => o > 0.02));
+          is(`${from}: the words wait for it`, early.length === 0 && end.words.every((o) => o === 1), `${early.length} frames early`);
+          if (upright) {
+            is(`${from}: it turns a quarter`, mid[0].angle < -55 && mid[mid.length - 1].angle === 0 && mid.every((m, i) => !i || m.angle >= mid[i - 1].angle - 1), `${mid[0].angle} to ${mid[mid.length - 1].angle} degrees`);
+            const flat = mid.find((m) => m.angle > -4);
+            is(`${from}: in the middle of the screen`, Math.abs(flat.x - 960) < 70 && Math.abs(flat.y - 540) < 90 && flat.w > 700 && flat.w < 1250, `${Math.round(flat.x)} ${Math.round(flat.y)}, ${Math.round(flat.w)} px wide`);
+          } else {
+            is(`${from}: it goes straight there`, seen.every((f) => !f.turned && !(f.wide && f.wide.angle)) && mid.every((m, i) => !i || m.w >= mid[i - 1].w - 1), `${way.length} frames, ${Math.round(mid[0].w)} to ${Math.round(mid[mid.length - 1].w)} px`);
+          }
+        };
         if (still) {
-          is('no poster moves', poster.length === 0, `${poster.length} frames with it`);
+          is('nothing moves', !open.some((f) => f.poster || f.wide), 'the page is just there');
           is('the page is there at once', page && page.body.shown === 1 && page.banner.shown === 1, page && `${page.body.shown} and ${page.banner.shown}`);
-        } else {
-          is('the poster starts where it was', poster.length > 0 && near(poster[0].poster.box, card, 12), `card ${round(card)}, first ${poster.length && round(poster[0].poster.box)}`);
-          is('and its picture is there', poster.every((f) => f.posterReady), `${poster.filter((f) => !f.posterReady).length} of ${poster.length} frames without it`);
-          const wide = poster.map((f) => f.poster.box[2]);
-          is('it comes closer', Math.max(...wide) > card[2] * 1.4 && wide.every((w, i) => !i || w >= wide[i - 1] - 0.5), `${Math.round(card[2])} to ${Math.round(Math.max(...wide))} px in ${poster.length} frames`);
-          is('and is gone soon after the page is there', poster[poster.length - 1].at - Math.max(poster[0].at, page.at) < 600 && !last.poster, `${Math.round(poster[poster.length - 1].at - page.at)} ms after it, ${Math.round(poster[poster.length - 1].at - poster[0].at)} in all`);
-          const empty = open.filter((f) => f.at >= poster[0].at && !(f.poster && f.poster.shown > 0.1) && !(f.banner && f.banner.shown > 0.5));
-          is('the page is up before it leaves', empty.length === 0, `${empty.length} frames with neither`);
-          if (motion === 'lite') is('the page is whole under the poster', page.body.shown === 1 && page.banner.shown === 1, `${page.body.shown} and ${page.banner.shown} on the first frame`);
-          else is('the words fade in', page.body.shown < 0.2, `${page.body.shown} on the first frame`);
-        }
+        } else lands('poster', open, card, true);
         // Without motion the line shows as soon as the page is asked for.
         if (!still) is('no loading line flashes', !open.some((f) => f.loading), `${open.filter((f) => f.loading).length} frames`);
         is('the page ends up whole', last.body.shown === 1 && last.banner.shown === 1 && !last.sideways, `${last.body.shown} and ${last.banner.shown}`);
         await shot(`scene-page-${motion}`);
+        is('a 2020 TV takes every animation', !(await evaluate('window.partial || 0')), `${await evaluate('window.partial || 0')} refused`);
 
         // Play. The clip is held for a moment, as a TV takes to open a film.
         await until('Play', `document.activeElement.getAttribute('data-focus-id') === 'details-primary'`);
@@ -1252,7 +1375,7 @@ try {
           const way = seen.slice(at).map((f) => f.name.box), leap = Math.max(...steps(way));
           // The page is 1.2 s long at most; a frame that took 100 ms may cover more.
           is(`${from}: straight there`, way.every((b, i) => !i || (b[1] <= way[i - 1][1] + 0.6 && b[2] <= way[i - 1][2] + 0.6)) && leap < 220, `${way.length} frames, largest step ${Math.round(leap)} px`);
-          is(`${from}: never two names`, seen.slice(at).every((f) => f.names.length > 0 && f.names.every((n) => near(n.box, f.names[0].box, 1))), `${seen.slice(at).filter((f) => !f.names.length || !f.names.every((n) => near(n.box, f.names[0].box, 1))).length} frames`);
+          is(`${from}: never two names`, seen.slice(at).every((f) => f.names.length > 0 && f.names.every((n) => near(n.box, f.names[0].box, 1))), `${seen.slice(at).filter((f) => !f.names.length || !f.names.every((n) => near(n.box, f.names[0].box, 1))).map((f) => `${f.at}: ${f.names.map((n) => `${round(n.box)} at ${n.shown.toFixed(2)}${n.own ? ' own' : ''}`).join(' and ') || 'none'}${f.over ? ' over' : ''}`).slice(0, 4).join('; ')}`);
           is(`${from}: dimmed`, Math.abs(end.picture.shown - 0.38) < 0.01, `${end.picture.shown}`);
           const jump = Math.max(...steps(dark.map((f) => f.picture.box)));
           is(`${from}: the picture glides`, jump < 40, `largest step ${Math.round(jump)} px`);
@@ -1279,7 +1402,7 @@ try {
         await sleep(900);
         await lights('banner');
         if (motion === 'standard') {
-          // A server that takes its time: the poster waits for the page.
+          // A server that takes its time: the picture waits for the page.
           await back();
           await until('Home again', `document.querySelectorAll('.lm-card').length > 6 && !document.querySelector('.lm-player')`);
           await sleep(500);
@@ -1289,10 +1412,30 @@ try {
           await net(1100);
           const slow = await watch(3000, ok);
           await net(0);
-          const from = slow.findIndex((f) => f.poster), bare = slow.slice(from).filter((f) => !(f.poster && f.poster.shown > 0.1) && !f.body);
-          is('slow server: the poster waits for the page', from >= 0 && bare.length === 0 && slow[slow.length - 1].body && !slow[slow.length - 1].poster, `${bare.length} frames with neither, page after ${(slow.find((f) => f.body) || {}).at} ms`);
+          const from = slow.findIndex((f) => f.poster), bare = slow.slice(from).filter((f) => !(f.poster && f.poster.shown > 0.35) && !(f.wide && f.wide.shown > 0.35) && !(f.art && f.art.shown > 0.35));
+          is('slow server: the picture waits for the page', from >= 0 && bare.length === 0 && slow[slow.length - 1].body && !slow[slow.length - 1].wide, `${bare.length} frames with neither, page after ${(slow.find((f) => f.body) || {}).at} ms`);
           is('slow server: no loading line flashes', !slow.some((f) => f.loading), `${slow.filter((f) => f.loading).length} frames`);
+          // Back while it's still on its way: nothing opens.
+          await back();
+          await until('Home to change your mind on', `document.querySelectorAll('.lm-card').length > 6 && document.activeElement.classList.contains('lm-card')`);
+          // An upright poster, with the keys: a wide card's page is there almost at once.
+          await sleep(500);
+          for (let i = 0; i < 12 && await evaluate(`document.activeElement.classList.contains('lm-card-landscape')`); i++) { await down(); await sleep(250); }
+          await until('an upright poster', `(function () { var c = document.activeElement, i = c.querySelector('img'); return !c.classList.contains('lm-card-landscape') && i && i.complete && i.naturalWidth > 0; })()`);
+          await sleep(900);
+          const kept = await focused(), stay = await watch(1500, async () => { await ok(); await sleep(40); await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', windowsVirtualKeyCode: 27 }); });
+          is('Back on the way stays where you were', stay.some((f) => f.poster) && !stay.some((f) => f.body) && !stay[stay.length - 1].wide && (await focused()) === kept && await evaluate(`getComputedStyle(document.activeElement.querySelector('.lm-card-frame')).visibility`) === 'visible', `${kept}, still ${await focused()}, ${stay.filter((f) => f.poster || f.wide).length} frames on its way, page in ${stay.filter((f) => f.body).length}, ${await evaluate(`getComputedStyle(document.activeElement.querySelector('.lm-card-frame')).visibility`)}`);
+        }
+        if (!still) {
+          // A wide card (Continue watching) has nothing to turn.
+          if (await evaluate(`!!document.querySelector('.lm-player')`)) { await back(); await until('the player is gone', `!document.querySelector('.lm-player')`); }
           await evaluate(`window.__lumaraGo('/')`);
+          const pick = `[].find.call(document.querySelectorAll('.lm-card-landscape[data-focus-id]:not([data-focus-id*="-ph-"]):not(.lm-card-library)'), function (c) { var i = c.querySelector('img'); return i && i.complete && i.naturalWidth > 0; })`;
+          await until('a wide card', `!!${pick}`);
+          await evaluate(`${pick}.focus()`);
+          await sleep(900);
+          const at = JSON.parse(await evaluate(`(function () { var r = document.activeElement.querySelector('.lm-card-frame').getBoundingClientRect(); return JSON.stringify([r.left, r.top, r.width, r.height]); })()`));
+          lands('wide card', await watch(2600, ok), at, false);
         }
         if (!shots || still) return;
         // Slowed down, for a look at the way there.
@@ -1303,8 +1446,8 @@ try {
         await evaluate(`document.querySelector('[data-focus-id="${await evaluate(`[].find.call(document.querySelectorAll('.lm-card[data-focus-id*="-m-"]'), function (c) { var i = c.querySelector('img'); return i && i.complete && i.naturalWidth > 0; }).getAttribute('data-focus-id')`)}"]').focus()`);
         await sleep(400);
         await ok();
-        for (const n of [1, 2, 3]) { await sleep(700); await shot(`way-step-${motion}-${n}`); }
-        await until('Play', `document.activeElement.getAttribute('data-focus-id') === 'details-primary'`, 9000);
+        for (const n of [1, 2, 3, 4, 5, 6]) { await sleep(n === 1 ? 900 : 1500); await shot(`way-step-${motion}-${n}`); }
+        await until('Play', `document.activeElement.getAttribute('data-focus-id') === 'details-primary'`, 15000);
         await sleep(5000); await ok();
         for (const n of [1, 2, 3]) { await sleep(n === 1 ? 300 : 1500); await shot(`way-lights-${motion}-${n}`); }
       })),

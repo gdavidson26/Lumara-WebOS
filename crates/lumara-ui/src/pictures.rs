@@ -63,6 +63,10 @@ impl Queue {
         self.later.retain(|other| *other != id);
     }
 
+    fn has_room(&self) -> bool {
+        self.on_screen.is_empty() && self.later.is_empty() && self.loading.len() < AT_ONCE
+    }
+
     /// The next one that may start, if there's room.
     fn next(&mut self) -> Option<u32> {
         if self.loading.len() >= AT_ONCE {
@@ -87,6 +91,12 @@ struct Waiting {
 
 thread_local! {
     static WAITING: RefCell<Waiting> = RefCell::default();
+}
+
+/// Whether a picture nobody is looking at yet may download without holding up
+/// one in the queue.
+pub fn has_room() -> bool {
+    WAITING.with_borrow(|w| w.queue.has_room())
 }
 
 /// Changes the queue, then starts whatever may start now.
@@ -174,6 +184,20 @@ mod tests {
         assert!(started(&mut q).is_empty());
         q.done(7);
         assert_eq!(started(&mut q), [2]);
+    }
+
+    #[test]
+    fn has_room_once_nothing_waits() {
+        let mut q = Queue::default();
+        assert!(q.has_room());
+        for id in 1..=4 {
+            q.ask(id, false);
+        }
+        assert!(!q.has_room());
+        assert_eq!(started(&mut q).len(), 4);
+        assert!(!q.has_room());
+        q.done(2);
+        assert!(q.has_room());
     }
 
     #[test]

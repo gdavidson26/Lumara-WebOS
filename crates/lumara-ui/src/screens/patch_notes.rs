@@ -46,6 +46,11 @@ fn tabs(all: usize, open: usize) -> Vec<usize> {
     out
 }
 
+/// Focus id of a version's tab.
+fn version_tab(id: &str) -> String {
+    format!("notes-version-{id}")
+}
+
 /// Back to where the notes were opened from. The remote's Back does the same;
 /// a pointer needs something to press.
 #[component]
@@ -99,8 +104,12 @@ pub fn WhatsNew(version: String) -> Element {
     let asked = versions.iter().position(|v| v.id == version).unwrap_or(0);
     let first = use_hook(|| asked);
     let mut open = use_signal(|| first);
-    // On the text, so the remote can read on at once.
-    use_initial_focus("notes-text");
+    // On the version, so it's clear which notes these are; Down reads them.
+    let start = match versions.get(first) {
+        Some(v) if versions.len() > 1 => version_tab(&v.id),
+        _ => "notes-text".to_string(),
+    };
+    use_initial_focus(start);
     let Some(shown) = versions.get(open()).cloned() else {
         return rsx! {
             section { class: "lm-form lm-glass lm-notes",
@@ -126,7 +135,7 @@ pub fn WhatsNew(version: String) -> Element {
             if tabs.len() > 1 {
                 div { class: "lm-notes-versions", role: "tablist", "aria-label": "{t(\"notes.versions\")}",
                     for (i, v) in tabs.into_iter().filter_map(|i| Some((i, versions.get(i)?))) {
-                        Focusable { key: "{v.id}", id: format!("notes-version-{}", v.id), group: "notes-versions".to_string(),
+                        Focusable { key: "{v.id}", id: version_tab(&v.id), group: "notes-versions".to_string(),
                             class: "lm-nav-item", role: "tab", current: i == open(), label: v.name.clone(),
                             onactivate: move |_| open.set(i),
                             "{v.id}"

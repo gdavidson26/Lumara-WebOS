@@ -24,9 +24,14 @@ pub struct QrPath {
     pub path: String,
 }
 
-/// The page that approves `code`: the standard Jellyfin app's own Quick
-/// Connect screen, which reads the code from its address. `stock=1` opens the
-/// standard app on servers where Lumara Web replaces it.
+/// The page that approves `code`, on the web app this server gives people.
+///
+/// On a server without Lumara Web that's the standard Jellyfin app's own Quick
+/// Connect screen, which reads the code from its address. Where Lumara Web is
+/// the web app, `qc=1` tells the Companion plugin to open Lumara, which has the
+/// same screen (`crate::approve`). `stock=1` is for plugins older than that
+/// (up to the first 1.4.0): their Lumara Web can't read the code, so they get the
+/// standard app.
 ///
 /// `None` when a phone couldn't open the address (this device's own loopback
 /// name) or the code isn't the plain digits Jellyfin hands out.
@@ -40,7 +45,9 @@ pub fn quick_connect_link(server: &Url, code: &str) -> Option<String> {
         return None;
     }
     let base = server.as_str().trim_end_matches('/');
-    Some(format!("{base}/web/?stock=1#/quickconnect?code={code}"))
+    Some(format!(
+        "{base}/web/?stock=1&qc=1#/quickconnect?code={code}"
+    ))
 }
 
 /// Draws `text`, or `None` if it's too long to scan comfortably.
@@ -84,14 +91,14 @@ mod tests {
     }
 
     #[test]
-    fn link_keeps_the_base_path_and_opens_the_standard_app() {
+    fn link_keeps_the_base_path_and_works_with_any_plugin() {
         assert_eq!(
             quick_connect_link(&url("http://192.168.1.20:8096/"), "350218").as_deref(),
-            Some("http://192.168.1.20:8096/web/?stock=1#/quickconnect?code=350218")
+            Some("http://192.168.1.20:8096/web/?stock=1&qc=1#/quickconnect?code=350218")
         );
         assert_eq!(
             quick_connect_link(&url("https://media.example.com/jellyfin"), "000001").as_deref(),
-            Some("https://media.example.com/jellyfin/web/?stock=1#/quickconnect?code=000001")
+            Some("https://media.example.com/jellyfin/web/?stock=1&qc=1#/quickconnect?code=000001")
         );
     }
 
@@ -115,8 +122,9 @@ mod tests {
 
     #[test]
     fn draws_the_finder_patterns_inside_the_quiet_space() {
-        let qr = draw("http://192.168.1.20:8096/web/?stock=1#/quickconnect?code=350218").unwrap();
-        // Version 4 at least for 63 characters; always 17 + 4 x version + 8.
+        let qr =
+            draw("http://192.168.1.20:8096/web/?stock=1&qc=1#/quickconnect?code=350218").unwrap();
+        // Version 5 at least for 68 characters; always 17 + 4 x version + 8.
         assert_eq!((qr.size - 8 - 17) % 4, 0);
         // The top row starts with a finder pattern: seven dark modules.
         assert!(qr.path.starts_with("M4 4h7v1h-7z"), "{}", &qr.path[..20]);

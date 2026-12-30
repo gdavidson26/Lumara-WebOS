@@ -236,9 +236,24 @@ pub(super) const EN: &[(&str, &str)] = &[
         "This plugin comes from {repo}, not from Jellyfin. Plugins run with full access to your server, its files and its users. Only install it if you trust whoever publishes it. Restart the server afterwards to start using it.",
     ),
     (
-        "admin.installing",
-        "The server is installing {name}. Restart it to finish.",
+        "admin.install_running",
+        "The server is downloading {name} and putting it in place.",
     ),
+    (
+        "admin.install_slow",
+        "Still working. A large plugin or a slow connection takes longer. You can close this; the server carries on.",
+    ),
+    (
+        "admin.install_done",
+        "{name} is in place. Restart the server to start using it.",
+    ),
+    (
+        "admin.installed_now",
+        "{name} is installed. Restart the server to start using it.",
+    ),
+    ("admin.install_busy", "Installing..."),
+    ("admin.installed", "Installed"),
+    ("admin.install_again", "Try again"),
     (
         "admin.install_failed",
         "The server couldn't install {name}.",

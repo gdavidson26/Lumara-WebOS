@@ -81,7 +81,7 @@ pub(super) const EN: &[(&str, &str)] = &[
     ("signin.scan_title", "Scan with your phone"),
     (
         "signin.scan_body",
-        "It opens Jellyfin with the code filled in.",
+        "It opens your server's web page with the code filled in.",
     ),
     (
         "signin.qr_label",
@@ -90,7 +90,7 @@ pub(super) const EN: &[(&str, &str)] = &[
     ("signin.or_code", "Or enter this code"),
     (
         "signin.where_code",
-        "In Jellyfin, open Quick Connect in your user settings.",
+        "In Lumara it's under Accounts. In Jellyfin, open Quick Connect in your user settings.",
     ),
     ("signin.user", "User name"),
     ("signin.password", "Password"),

@@ -520,8 +520,14 @@ fn ConfirmPower() -> Element {
             ctx.watch_restart();
         });
     };
+    // Restarting finishes an update and the server comes back by itself. Shutting
+    // down needs someone at the server to undo it, so that starts on Cancel.
+    let initial = match which {
+        Power::Restart => "admin-power-go",
+        Power::Shutdown => "admin-power-cancel",
+    };
     rsx! {
-        Dialog { scope: "admin-power".to_string(), title: t(title).to_string(), initial: "admin-power-cancel".to_string(),
+        Dialog { scope: "admin-power".to_string(), title: t(title).to_string(), initial: initial.to_string(),
             onclose: move |_| confirm.set(None),
             p { class: "lm-dialog-text", "{t(body)}" }
             div { class: "lm-form-actions",

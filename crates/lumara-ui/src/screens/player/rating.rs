@@ -2,7 +2,7 @@
 //! a line in the accent color grows in the corner where the title was and the
 //! rating slides out from behind it. A few seconds later it leaves the same way.
 //!
-//! The stylesheet has the movement (`.lm-rating`); this decides when. It shows
+//! The stylesheet has the movement (`.lm-age-rating`); this decides when. It shows
 //! once per film or episode, and never beside the controls.
 
 use std::time::Duration;
@@ -18,9 +18,10 @@ use crate::state::use_app;
 
 /// From the controls starting to go to the line: they fade first.
 const SETTLE: Duration = Duration::from_millis(600);
-/// How long it's there, both movements included. The stylesheet starts the way
-/// out at 4.6 seconds.
-const SHOWN: Duration = Duration::from_millis(5100);
+/// How long it's there, both movements included. In the stylesheet the rating
+/// is back behind the line at 4.84 seconds and the line gone at 5.04; the rest
+/// is for a TV that starts the movement late, so it's never cut short.
+const SHOWN: Duration = Duration::from_millis(5300);
 /// The rating's fade when the controls come back early.
 const FADE: Duration = Duration::from_millis(160);
 
@@ -103,10 +104,10 @@ pub fn Rating(item: Option<MediaItem>, opened: bool) -> Element {
         return rsx! {};
     };
     rsx! {
-        div { class: "lm-rating", role: "img", "aria-label": t("player.rated").replace("{rating}", &text),
-            span { class: "lm-rating-line" }
-            div { class: "lm-rating-clip",
-                div { class: "lm-rating-text", "{text}" }
+        div { class: "lm-age-rating", role: "img", "aria-label": t("player.rated").replace("{rating}", &text),
+            span { class: "lm-age-rating-line" }
+            div { class: "lm-age-rating-clip",
+                div { class: "lm-age-rating-text", "{text}" }
             }
         }
     }

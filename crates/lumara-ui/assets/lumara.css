@@ -369,6 +369,16 @@ body {
 }
 .lm-button-primary { background: var(--lm-accent); color: #16130d; border-color: transparent; }
 .lm-button-disabled { opacity: 0.45; cursor: default; }
+/* Work in progress: the button dims and fills from the left. The server
+   doesn't say how far along it is, so the fill slows down and stops short of
+   the end until the answer is there. */
+.lm-button-work { position: relative; overflow: hidden; background: rgba(var(--lm-accent-rgb), 0.55); color: #16130d; border-color: transparent; cursor: default; }
+.lm-button-work > .lm-button-label { position: relative; }
+.lm-button-fill, .lm-button-full { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: var(--lm-accent); }
+.lm-button-fill { transform: scaleX(0.93); transform-origin: 0 50%; animation: lm-button-fill 60s linear; }
+.lm-button-full { animation: lm-button-full 260ms ease-out; }
+@keyframes lm-button-fill { 0% { transform: scaleX(0); } 2% { transform: scaleX(0.2); } 5% { transform: scaleX(0.4); } 10% { transform: scaleX(0.58); } 20% { transform: scaleX(0.72); } 45% { transform: scaleX(0.85); } 100% { transform: scaleX(0.93); } }
+@keyframes lm-button-full { from { opacity: 0; } }
 /* A low-key secondary choice: plain text, underlined on hover and focus. */
 .lm-text-link { display: inline-block; padding: var(--lm-s1) 0; color: var(--lm-text-3); font-size: var(--lm-t-small); cursor: pointer; text-decoration: none; border-bottom: 1px solid transparent; }
 .lm-text-link:hover, .lm-text-link:focus { color: var(--lm-text); border-bottom-color: var(--lm-accent); box-shadow: none; outline: none; }
@@ -1005,26 +1015,40 @@ body {
 /* Details. */
 .lm-details { position: relative; min-height: 26rem; margin: calc(-1 * var(--lm-s6)) calc(-1 * var(--lm-safe-x)) var(--lm-s6); padding: var(--lm-s7) var(--lm-safe-x) var(--lm-s5); display: flex; align-items: flex-end; }
 .lm-details-banner { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
-/* Step in: the poster that was chosen comes towards you and melts into its
-   page (moved by lumara-platform/src/scene.rs, outside the page that goes).
-   The page's picture comes up under it and the words follow. */
-.lm-step-poster {
-  position: fixed; z-index: 40; overflow: hidden; pointer-events: none;
-  will-change: transform, opacity;
-}
-.lm-step-poster img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* Quarter turn: the card that was chosen becomes its page's picture. A poster
+   turns onto its side in the middle of the screen, a wide card goes straight
+   there; it lands on the page's own picture and the words come in on top.
+   All of it moves outside the page that goes (lumara-platform/src/scene.rs),
+   above dialogs, because the random pick opens a page from one. */
+.lm-step { position: fixed; z-index: 55; top: 0; right: 0; bottom: 0; left: 0; overflow: hidden; pointer-events: none; }
+.lm-step-dim { position: absolute; top: 0; right: 0; bottom: 0; left: 0; will-change: opacity; }
+.lm-step-poster { position: fixed; z-index: 55; overflow: hidden; pointer-events: none; will-change: transform, opacity; }
+.lm-step-wide { position: absolute; overflow: hidden; background-size: cover; background-position: center; will-change: transform, opacity; }
+.lm-step-poster img, .lm-step-wide img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.lm-step-wide img { position: absolute; top: 0; left: 0; }
+/* The page isn't seen before the old screen is gone, nor its words before the
+   picture has landed. Opacity and not visibility: a hidden button can't be selected,
+   and Play is, as soon as the page is drawn. */
+.lm-stepping .lm-details[data-step="turn"], .lm-stepping .lm-details[data-step="turn"] ~ * { opacity: 0; }
+.lm-step-words .lm-details[data-step="turn"] .lm-details-body, .lm-step-words .lm-details[data-step="turn"] + * { opacity: 0; }
+/* The same picture is on top of it already: fading in unseen only holds up the
+   words. */
+.lm-details[data-step="turn"] .lm-details-banner img { transition: none; }
+/* A title without such a picture: its poster comes towards you and melts into
+   the page. The page's picture comes up under it and the words follow. */
 .lm-details[data-step="poster"] .lm-details-banner { animation: lm-step-picture 340ms var(--lm-ease-move) both; }
 /* With the words, the one row that shows under the picture. */
-.lm-details[data-step] .lm-details-body, .lm-details[data-step] + * { animation: lm-fade-in 220ms linear 90ms both; }
+.lm-details[data-step="poster"] .lm-details-body, .lm-details[data-step="poster"] + *,
+.lm-details[data-step="words"] .lm-details-body, .lm-details[data-step="words"] + * { animation: lm-fade-in 220ms linear 90ms both; }
 /* The poster melts into a page that's already whole. Fading the page's parts as
    well made a 2020 TV show the words 0.7 s later and stand still twice as long. */
 [data-motion="lite"] .lm-details[data-step="poster"] .lm-details-banner,
 [data-motion="lite"] .lm-details[data-step="poster"] .lm-details-body,
 [data-motion="lite"] .lm-details[data-step="poster"] + * { animation: none; }
 .lm-step-wait { animation: lm-fade-in 200ms linear 1800ms both; }
-[data-motion="off"] .lm-details[data-step] .lm-details-body, [data-motion="off"] .lm-details[data-step] + *, [data-motion="off"] .lm-step-wait { animation: none; }
+[data-motion="off"] .lm-details[data-step][data-step] .lm-details-body, [data-motion="off"] .lm-details[data-step][data-step] + *, [data-motion="off"] .lm-step-wait { animation: none; }
 @media (prefers-reduced-motion: reduce) {
-  [data-motion] .lm-details[data-step] .lm-details-banner, .lm-details[data-step] .lm-details-body, .lm-details[data-step] + *, .lm-step-wait { animation: none; }
+  [data-motion] .lm-details[data-step][data-step] .lm-details-banner, .lm-details[data-step][data-step] .lm-details-body, .lm-details[data-step][data-step] + *, .lm-step-wait { animation: none; }
 }
 @keyframes lm-step-picture { from { opacity: 0; transform: scale(1.06); } }
 /* Wide enough for a full row of actions (Resume, From the beginning, Mark
@@ -1093,7 +1117,7 @@ body {
 .lm-form-error { margin: var(--lm-s3) 0; color: var(--lm-error); }
 .lm-form-actions { margin-top: var(--lm-s5); }
 /* Bottom margin keeps rows apart when buttons wrap on narrow screens. */
-.lm-form-actions .lm-button { margin-right: var(--lm-s3); margin-bottom: var(--lm-s2); }
+.lm-form-actions .lm-button { margin-right: var(--lm-s3); margin-bottom: var(--lm-s2); vertical-align: top; }
 .lm-field { display: block; margin-bottom: var(--lm-s4); }
 .lm-field-label { display: block; margin-bottom: var(--lm-s2); font-size: var(--lm-t-small); color: var(--lm-text-2); }
 .lm-field-input {
@@ -1249,7 +1273,7 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) bright
   transition: opacity var(--lm-d-med) var(--lm-ease-move);
 }
 .lm-player[data-controls="hidden"] .lm-player-chrome { opacity: 0; }
-.lm-player[data-controls="hidden"] .lm-player-chrome * { pointer-events: none !important; }
+.lm-player[data-controls="hidden"] .lm-player-chrome *, .lm-player[data-new="true"] .lm-player-chrome * { pointer-events: none !important; }
 .lm-player-chrome > * { pointer-events: auto; }
 /* Soft shade top and bottom so white text reads over any frame. Kept short
    and light: the controls float over the picture rather than sitting on a
@@ -1434,30 +1458,32 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) bright
 /* The age rating at the start (player/rating.rs). The line grows down, the
    rating slides out from behind it, and at 4.6 seconds both go back. The line
    is moved as well as scaled so its other end stays put. */
-.lm-rating {
+.lm-age-rating {
   position: absolute; top: var(--lm-safe-y); left: var(--lm-safe-x); z-index: 1;
   display: flex; max-width: 60%; pointer-events: none;
   color: #f4f2ee; transition: opacity 120ms linear;
 }
-[data-controls="shown"] .lm-rating { opacity: 0; }
-.lm-rating-line {
+[data-controls="shown"] .lm-age-rating { opacity: 0; }
+.lm-age-rating-line {
   flex: none; width: 0.25rem; border-radius: 0.125rem; background: var(--lm-accent);
-  animation: lm-rating-grow 260ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards, lm-rating-shrink 220ms cubic-bezier(0.5, 0, 0.8, 0.3) 4780ms forwards;
+  animation: lm-age-rating-grow 260ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards, lm-age-rating-shrink 220ms cubic-bezier(0.5, 0, 0.8, 0.3) 4820ms forwards;
 }
-.lm-rating-clip { min-width: 0; overflow: hidden; padding: 0.25rem 0.75rem 0.25rem 0.8rem; }
-.lm-rating-text {
+.lm-age-rating-clip { min-width: 0; overflow: hidden; padding: 0.25rem 0.75rem 0.25rem 0.8rem; }
+.lm-age-rating-text {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: var(--lm-t-title); font-weight: 650; line-height: 1.2; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7);
-  animation: lm-rating-out 420ms cubic-bezier(0.2, 0.8, 0.2, 1) 170ms backwards, lm-rating-in 260ms cubic-bezier(0.5, 0, 0.8, 0.3) 4600ms forwards;
+  animation: lm-age-rating-out 420ms cubic-bezier(0.2, 0.8, 0.2, 1) 170ms backwards, lm-age-rating-in 280ms cubic-bezier(0.5, 0, 0.8, 0.3) 4560ms forwards;
 }
-@keyframes lm-rating-grow { from { transform: translateY(-50%) scaleY(0); } to { transform: none; } }
-@keyframes lm-rating-shrink { from { transform: none; } to { transform: translateY(50%) scaleY(0); } }
-@keyframes lm-rating-out { from { transform: translateX(-115%); } to { transform: none; } }
-@keyframes lm-rating-in { from { transform: none; } to { transform: translateX(-115%); } }
-[data-form="touch"] .lm-rating { top: var(--lm-s4); left: var(--lm-s4); }
+/* Its own width and the gap to the line (0.8rem): however short the rating is,
+   all of it goes behind the line. */
+@keyframes lm-age-rating-grow { from { transform: translateY(-50%) scaleY(0); } to { transform: none; } }
+@keyframes lm-age-rating-shrink { from { transform: none; } to { transform: translateY(50%) scaleY(0); } }
+@keyframes lm-age-rating-out { from { transform: translateX(calc(-100% - 0.9rem)); } to { transform: none; } }
+@keyframes lm-age-rating-in { from { transform: none; } to { transform: translateX(calc(-100% - 0.9rem)); } }
+[data-form="touch"] .lm-age-rating { top: var(--lm-s4); left: var(--lm-s4); }
 @media (prefers-reduced-motion: reduce) {
-  .lm-rating { animation: lm-fade-in 200ms linear both; }
-  .lm-rating-line, .lm-rating-text { animation: none; }
+  .lm-age-rating { animation: lm-fade-in 200ms linear both; }
+  .lm-age-rating-line, .lm-age-rating-text { animation: none; }
 }
 .lm-player-stats {
   position: absolute; top: var(--lm-safe-y); right: var(--lm-safe-x); z-index: 2;
@@ -2396,6 +2422,7 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) bright
 
 /* A second part of a form panel (Accounts: approving another device). */
 .lm-form-section { margin-top: var(--lm-s6); padding-top: var(--lm-s5); border-top: 1px solid var(--lm-line); }
+.lm-form-section[data-first="true"] { margin: 0 0 var(--lm-s6); padding: 0 0 var(--lm-s5); border-top: 0; border-bottom: 1px solid var(--lm-line); }
 .lm-form-section h2 { margin: 0 0 var(--lm-s2); font-size: var(--lm-t-head); font-weight: 650; }
 
 /* Version choice under a title's buttons. */
@@ -2568,6 +2595,12 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) bright
 /* Patch notes: versions to pick from, then the notes in a box of their own. */
 .lm-notes { max-width: 52rem; }
 .lm-notes-back { margin: 0 0 var(--lm-s4); }
+/* On a TV the page is never taller than the screen: the notes get what the
+   heading and versions leave, and scroll inside their box. */
+[data-form="tv"] .lm-notes { display: flex; flex-direction: column; box-sizing: border-box; margin: var(--lm-s3) auto 0; padding: var(--lm-s5) var(--lm-s6); max-height: calc(100vh - 7.5rem); }
+[data-form="tv"] .lm-notes > * { flex: none; }
+[data-form="tv"] .lm-notes > .lm-reading { display: flex; flex: 0 1 auto; min-height: 0; }
+[data-form="tv"] .lm-notes .lm-reading-box { flex: 1; min-width: 0; max-height: none; }
 .lm-notes .lm-count { margin-left: var(--lm-s3); }
 .lm-notes-versions { display: flex; flex-wrap: wrap; margin: var(--lm-s3) 0; }
 .lm-notes-versions .lm-nav-item { margin: 0 var(--lm-s2) var(--lm-s2) 0; }

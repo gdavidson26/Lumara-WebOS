@@ -32,6 +32,10 @@ pub(super) const EN: &[(&str, &str)] = &[
         "accounts.qc_help",
         "On the other device, choose Quick Connect and type the code it shows here. It signs in as you.",
     ),
+    (
+        "accounts.qc_scanned",
+        "The device showing this code will sign in as {name}. Approve it only if the code matches the one on that screen.",
+    ),
     ("accounts.qc_code", "Code"),
     ("accounts.qc_approve", "Approve"),
     (

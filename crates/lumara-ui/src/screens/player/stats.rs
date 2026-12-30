@@ -63,7 +63,7 @@ fn delivery_line(d: &Delivery, codec_name: impl Fn(&str) -> String) -> String {
 
 /// What the server says it's converting, asked again now and then while this
 /// is on screen. `None` until it has answered, and for an original file.
-fn use_conversion() -> Option<Conversion> {
+pub fn use_conversion() -> Option<Conversion> {
     let ctl = use_context::<Ctl>();
     let conn = use_connection();
     // Along with the stream it's about: a new sound track is a new stream, and
@@ -106,11 +106,10 @@ fn use_conversion() -> Option<Conversion> {
 
 /// The picture and the sound: what the file has, and under it whether that's
 /// what arrives, or what it's converted to, with the bitrate. `brief` names
-/// only the formats.
+/// only the formats; `report` is [`use_conversion`]'s answer.
 #[component]
-pub fn Tracks(prepared: Prepared, brief: bool) -> Element {
+pub fn Tracks(prepared: Prepared, report: Option<Conversion>, brief: bool) -> Element {
     let ctl = use_context::<Ctl>();
-    let report = use_conversion();
     let p = &prepared;
     let picture = p.source.video().map(|v| {
         let mut name = video_codec_name(&v.codec);
@@ -156,10 +155,20 @@ fn TrackRow(label: String, name: String, converted: bool, line: String) -> Eleme
     }
 }
 
-/// The rows to show, leaving out what this device doesn't tell.
-fn rows(s: &PlayerStats) -> Vec<(&'static str, String)> {
+/// The size the Info panel's Video line gives: what it's converted to where
+/// that's said, otherwise the file's own.
+fn listed_size(p: &Prepared, report: Option<&Conversion>) -> Option<(u32, u32)> {
+    let v = p.source.video()?;
+    delivery::picture(&p.source, &p.plan, report)
+        .and_then(|d| d.size)
+        .or(v.width.zip(v.height))
+}
+
+/// The rows to show, leaving out what this device doesn't tell. The size of the
+/// picture only when it isn't the one `listed` above it already.
+fn rows(s: &PlayerStats, listed: Option<(u32, u32)>) -> Vec<(&'static str, String)> {
     let mut out = Vec::new();
-    if let Some((w, h)) = s.picture {
+    if let Some((w, h)) = s.picture.filter(|size| listed != Some(*size)) {
         out.push(("player.stats.picture", format!("{w}×{h}")));
     }
     out.push((
@@ -184,8 +193,10 @@ fn rows(s: &PlayerStats) -> Vec<(&'static str, String)> {
 }
 
 /// The numbers as a list, read again every second while it's on screen.
+/// `under`: what's playing, and what the server says it converts, when the size
+/// of the picture is listed above the numbers already.
 #[component]
-pub fn LiveStats() -> Element {
+pub fn LiveStats(#[props(default)] under: Option<(Prepared, Option<Conversion>)>) -> Element {
     let ctl = use_context::<Ctl>();
     let read = move || ctl.video.peek().as_ref().map(|v| v.stats());
     let mut now = use_signal(read);
@@ -198,8 +209,11 @@ pub fn LiveStats() -> Element {
     let Some(s) = now() else {
         return rsx! {};
     };
+    let listed = under
+        .as_ref()
+        .and_then(|(p, report)| listed_size(p, report.as_ref()));
     rsx! {
-        for (key, value) in rows(&s) {
+        for (key, value) in rows(&s, listed) {
             div { key: "{key}", class: "lm-info-row", dt { "{t(key)}" } dd { "{value}" } }
         }
     }
@@ -210,10 +224,11 @@ pub fn LiveStats() -> Element {
 #[component]
 pub fn StatsCorner(prepared: Prepared) -> Element {
     let method = t(rung_key(prepared.plan.rung));
+    let report = use_conversion();
     rsx! {
         dl { class: "lm-player-stats", "aria-hidden": "true",
             div { class: "lm-info-row", dt { "{t(\"player.fact_delivery\")}" } dd { "{method}" } }
-            Tracks { prepared, brief: true }
+            Tracks { prepared, report, brief: true }
             LiveStats {}
         }
     }
@@ -266,7 +281,7 @@ mod tests {
             ahead: 12.6,
             ..Default::default()
         };
-        let keys: Vec<_> = rows(&some).iter().map(|r| r.0).collect();
+        let keys: Vec<_> = rows(&some, None).iter().map(|r| r.0).collect();
         assert_eq!(keys, ["player.stats.ahead"]);
         let all = PlayerStats {
             ahead: -1.0,
@@ -274,7 +289,14 @@ mod tests {
             picture: Some((3840, 1600)),
             connection: Some(25_500_000.0),
         };
-        let rows = rows(&all);
+        let listed = |size| {
+            rows(&all, size)
+                .iter()
+                .any(|r| r.0 == "player.stats.picture")
+        };
+        assert!(!listed(Some((3840, 1600))), "said once is enough");
+        assert!(listed(Some((1920, 800))), "a different size is news");
+        let rows = rows(&all, None);
         assert_eq!(rows.len(), 4);
         assert_eq!(rows[0].1, "3840×1600");
         assert!(rows[1].1.starts_with('0'), "never less than nothing");

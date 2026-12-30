@@ -22,6 +22,7 @@
 //! in **only** with the `devtools` feature; release builds never enable it.
 
 pub mod app;
+pub mod approve;
 pub mod artwork;
 mod blur;
 pub mod brand;

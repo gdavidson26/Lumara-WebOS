@@ -201,6 +201,16 @@ pub(super) const EN: &[(&str, &str)] = &[
         "A shorter step back is handy for hearing a line again.",
     ),
     ("settings.playback.seek_back.same", "Same as forward"),
+    ("settings.playback.left_right", "Left and right buttons"),
+    (
+        "settings.playback.left_right.help",
+        "What they do while a film plays and the controls are hidden. With \u{201c}Go along the buttons\u{201d}, the first press shows the controls on the button you used last. The bar for jumping through the film is one press up.",
+    ),
+    ("settings.playback.left_right.jump", "Jump through the film"),
+    (
+        "settings.playback.left_right.buttons",
+        "Go along the buttons",
+    ),
     ("settings.playback.skip_recaps", "Recaps and previews"),
     (
         "settings.playback.skip_recaps.help",

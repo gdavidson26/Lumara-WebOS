@@ -202,6 +202,20 @@ pub fn EmptyState(
     }
 }
 
+/// What a button that starts something slow is doing.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Work {
+    /// Ready to be pressed.
+    #[default]
+    Idle,
+    /// Under way: the button fills up. For work that doesn't say how far
+    /// along it is, so the fill slows down and never reaches the end by
+    /// itself, and no percentage is shown.
+    Running,
+    /// Finished: full.
+    Done,
+}
+
 /// A pill button. `primary` uses the accent fill; `disabled` keeps it
 /// focusable (so it can explain itself) but marks it `aria-disabled`.
 #[component]
@@ -223,6 +237,9 @@ pub fn Button(
     /// alone is ambiguous in a list ("Forget" → "Forget Dune").
     #[props(default)]
     aria_label: Option<String>,
+    /// Shows progress inside the button; pressing it does nothing meanwhile.
+    #[props(default)]
+    work: Work,
     #[props(default)] onactivate: Option<EventHandler<()>>,
 ) -> Element {
     // Disabled buttons stay focusable (so the remote doesn't skip over them
@@ -237,6 +254,9 @@ pub fn Button(
     if disabled {
         class.push_str(" lm-button-disabled");
     }
+    if work != Work::Idle {
+        class.push_str(" lm-button-work");
+    }
     let spoken = aria_label.unwrap_or_else(|| label.clone());
     let label_text = if disabled {
         format!("{spoken} ({})", crate::i18n::t("common.unavailable"))
@@ -250,15 +270,17 @@ pub fn Button(
             class: "{class}",
             label: label_text,
             onactivate: move |_| {
-                if disabled {
+                if disabled || work != Work::Idle {
                     return;
                 }
                 if let Some(h) = &onactivate {
                     h.call(());
                 }
             },
+            if work != Work::Idle { span { class: "lm-button-fill", "aria-hidden": "true" } }
+            if work == Work::Done { span { class: "lm-button-full", "aria-hidden": "true" } }
             if let Some(icon) = icon { IconView { icon } }
-            span { "{label}" }
+            span { class: "lm-button-label", "{label}" }
         }
     }
 }

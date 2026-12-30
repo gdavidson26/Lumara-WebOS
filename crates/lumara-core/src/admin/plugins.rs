@@ -199,6 +199,27 @@ pub fn version_cmp(a: &str, b: &str) -> Ordering {
     Ordering::Equal
 }
 
+/// The server's plugin list the way a person thinks of it: every plugin once.
+///
+/// Right after an update Jellyfin lists the new version twice (seen on 10.11.11
+/// and 12.4), next to the old one it replaces. The old one goes away by itself
+/// at the restart, and offering it an update again would only install the same
+/// version a second time. It's kept when nothing replaces it.
+pub fn tidy(list: Vec<InstalledPlugin>) -> Vec<InstalledPlugin> {
+    let mut out: Vec<InstalledPlugin> = Vec::with_capacity(list.len());
+    for p in &list {
+        let same = |o: &InstalledPlugin| o.id.eq_ignore_ascii_case(&p.id);
+        let replaced = p.status == PluginStatus::Superseded
+            && list
+                .iter()
+                .any(|o| same(o) && o.status != PluginStatus::Superseded);
+        if !replaced && !out.iter().any(|o| same(o) && o.version == p.version) {
+            out.push(p.clone());
+        }
+    }
+    out
+}
+
 /// The update available for an installed plugin: the catalogue's newest
 /// compatible version when it's newer than what's installed.
 pub fn update_for<'a>(
@@ -259,6 +280,46 @@ mod tests {
                 version("1.0.1.12", "12.0.0.0", repo),
             ],
         }
+    }
+
+    fn installed(id: &str, version: &str, status: PluginStatus) -> InstalledPlugin {
+        InstalledPlugin {
+            id: id.into(),
+            name: "P".into(),
+            version: version.into(),
+            description: String::new(),
+            status,
+            can_uninstall: true,
+            has_image: false,
+        }
+    }
+
+    #[test]
+    fn lists_an_updated_plugin_once() {
+        use PluginStatus::{Active, Restart, Superseded};
+        let versions = |list: Vec<InstalledPlugin>| -> Vec<String> {
+            tidy(list).into_iter().map(|p| p.version).collect()
+        };
+        // What Jellyfin answers right after an update.
+        assert_eq!(
+            versions(vec![
+                installed("a", "1.0", Active),
+                installed("b", "1.4", Superseded),
+                installed("B", "1.5", Restart),
+                installed("b", "1.5", Restart),
+            ]),
+            ["1.0", "1.5"]
+        );
+        // Nothing replaces it: it has to stay, or it can't be removed.
+        assert_eq!(versions(vec![installed("b", "1.4", Superseded)]), ["1.4"]);
+        // Two versions that both count are both shown.
+        assert_eq!(
+            versions(vec![
+                installed("b", "1.4", PluginStatus::Disabled),
+                installed("b", "1.5", Active),
+            ]),
+            ["1.4", "1.5"]
+        );
     }
 
     #[test]

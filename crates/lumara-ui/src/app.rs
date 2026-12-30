@@ -203,6 +203,7 @@ pub fn App() -> Element {
     use_context_provider(crate::queue::PlayQueue::init);
     use_context_provider(crate::viewing::Viewing::init);
     use_context_provider(crate::launch::Launch::init);
+    use_context_provider(crate::approve::Approval::init);
     let music = use_context_provider(crate::music::MusicPlayer::init);
     use_context_provider(|| Backdrop {
         url: Signal::new(None),
@@ -696,6 +697,9 @@ fn Shell() -> Element {
                 }
                 if k == RemoteKey::Back {
                     evt.prevent_default();
+                    if crate::scene::cancel() {
+                        return;
+                    }
                     lumara_platform::scene::clear();
                     if nav.can_go_back() {
                         focus.go_back();
@@ -710,6 +714,7 @@ fn Shell() -> Element {
                 }
             },
             crate::launch::OpenLaunched { ready: can_open }
+            crate::approve::OpenApproval { ready: can_open }
             crate::media::ScreenBackdrop { url: backdrop_url }
             div { class: layer,
                 if !entry { crate::topbar::TopBar { route: route.clone(), kid_locked } }

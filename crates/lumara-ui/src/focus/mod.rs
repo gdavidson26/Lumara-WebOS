@@ -18,7 +18,7 @@ mod places;
 mod repeat;
 
 pub use field::TextField;
-pub use focusable::Focusable;
+pub use focusable::{Focusable, Shown};
 pub use places::GridPlace;
 pub use repeat::{Moves, Repeat};
 
@@ -436,6 +436,11 @@ impl FocusManager {
             .borrow_mut()
             .memory
             .insert(group.to_string(), id.to_string());
+    }
+
+    /// Where entering `group` goes: what had the focus there last.
+    pub fn remembered(&self, group: &str) -> Option<String> {
+        self.0.borrow().memory.get(group).cloned()
     }
 
     /// Forgets remembered row positions (e.g. when "remember position" is off).

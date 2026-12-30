@@ -16,6 +16,12 @@
     if (!e) return null;
     return { box: whole && e.tagName === 'IMG' ? drawn(e) : box(e), shown: shown(e), ready: e.tagName !== 'IMG' || (e.complete && e.naturalWidth > 0), text: e.textContent };
   }
+  // How far it's turned, in degrees.
+  function angle(e) {
+    var m = getComputedStyle(e).transform.match(/matrix\(([^,]+), ([^,]+)/);
+    return m ? Math.round(Math.atan2(parseFloat(m[2]), parseFloat(m[1])) * 180 / Math.PI) : 0;
+  }
+  function turning(selector) { var o = look(selector), e = document.querySelector(selector); if (o) { o.angle = angle(e); o.whole = [].some.call(e.querySelectorAll('img'), function (i) { return i.complete && i.naturalWidth > 0 && parseFloat(getComputedStyle(i).opacity) > 0.99; }); } return o; }
   // Every name of the film that can be seen, for "never two". What lies under
   // the layer on top can't be, until that starts to fade.
   function names() {
@@ -27,6 +33,14 @@
     });
     return out;
   }
+  // Chromium 68 (LG 2020) refuses an animation whose ends name different
+  // properties. Newer browsers fill them in, which would hide it here.
+  var animate = Element.prototype.animate;
+  Element.prototype.animate = function (frames) {
+    var names = [].map.call(frames, function (f) { return Object.keys(f).filter(function (k) { return k !== 'easing' && k !== 'offset'; }).sort().join(); });
+    if (names[0] !== names[names.length - 1]) { window.partial = (window.partial || 0) + 1; throw new DOMException('Partial keyframes are not supported.'); }
+    return animate.apply(this, arguments);
+  };
   window.watchScene = function (ms) {
     var out = [], start = performance.now();
     return new Promise(function (done) {
@@ -37,6 +51,8 @@
         out.push({
           at: Math.round(performance.now() - start),
           poster: look('.lm-step-poster'), posterReady: !document.querySelector('.lm-step-poster') || document.querySelector('.lm-step-poster img').complete,
+          wide: turning('.lm-step-wide'), turned: document.querySelector('.lm-step-poster') ? angle(document.querySelector('.lm-step-poster')) : 0, dim: look('.lm-step-dim'),
+          words: [].map.call(document.querySelectorAll('.lm-details-body > *'), shown), art: look('.lm-details-banner img', true),
           banner: look('.lm-details-banner'), body: look('.lm-details-body'),
           // On top while it moves; the player's own once that fades away.
           over: !!over, picture: (over && look('.lm-scene-over .lm-opening-back', true)) || look('.lm-lights .lm-opening-back', true) || look('.lm-details-banner img', true) || look('.lm-hero-layer[data-state="active"] img', true),

@@ -110,6 +110,9 @@ pub(crate) fn libraries() -> PlayerLibraries {
 /// Seconds between progress reports while playing (Jellyfin's own clients
 /// report about every 10 seconds).
 const REPORT_EVERY: u32 = 10;
+/// How long a click still belongs to the picture after the controls came up
+/// under the pointer, in milliseconds.
+const POINTER_SETTLES_MS: u64 = 300;
 /// Seconds without progress before a direct play is retried as a stream.
 const STALL_SECONDS: u32 = 10;
 /// Seconds in a row the film has to move before the message about a slow
@@ -185,6 +188,7 @@ fn PlayerScreen(id: String, start: u64) -> Element {
     let never_convert_video = prefs.never_transcode_video;
     let prefs_cap = prefs.max_bitrate;
     let steps = use_hook(|| session::seek_steps(&app));
+    let sideways = use_hook(|| session::sideways(&app));
     let skip = use_hook(|| session::SkipRules::from_settings(&app));
     // When to offer the next episode, in seconds before the end; `None` goes
     // by the credits.
@@ -215,6 +219,7 @@ fn PlayerScreen(id: String, start: u64) -> Element {
         opening: Signal::new(Opening::Asked),
         visible: Signal::new(true),
         hid_at: Signal::new(0.0),
+        shown_at: Signal::new(0.0),
         lanes: Signal::new(lanes::Lanes::default()),
         activity: Signal::new(0),
         menu: Signal::new(None),
@@ -1173,6 +1178,7 @@ fn PlayerScreen(id: String, start: u64) -> Element {
     let mut run_action = move |action: Action| {
         let v = video.peek().clone();
         match action {
+            Action::PlayPause if !*ctl.visible.peek() => ctl.toggle_bare(&menu_focus),
             Action::PlayPause => {
                 ctl.toggle_play();
                 ctl.poke();
@@ -1330,6 +1336,24 @@ fn PlayerScreen(id: String, start: u64) -> Element {
         ctl.set_sleep(next);
     };
 
+    // The controls have only just come up. Pressing a Magic Remote's wheel
+    // moves its pointer a little: the controls appear under it, and the click
+    // that follows is still meant for the picture. A finger doesn't slip.
+    let mut new_controls = use_signal(|| false);
+    use_effect(move || {
+        let since = (ctl.shown_at)();
+        if touch || since == 0.0 {
+            return;
+        }
+        new_controls.set(true);
+        spawn(async move {
+            crate::time::sleep(Duration::from_millis(POINTER_SETTLES_MS)).await;
+            if *ctl.shown_at.peek() == since {
+                new_controls.set(false);
+            }
+        });
+    });
+
     // A jump from the bare picture is on its way to the scrub bar.
     let mut to_bar = use_signal(|| false);
     let keydown = move |evt: KeyboardEvent| {
@@ -1362,8 +1386,12 @@ fn PlayerScreen(id: String, start: u64) -> Element {
         // Space always plays and pauses, on any keyboard.
         if key == " " {
             evt.prevent_default();
-            ctl.toggle_play();
-            ctl.poke();
+            if showing {
+                ctl.toggle_play();
+                ctl.poke();
+            } else {
+                ctl.toggle_bare(&focus);
+            }
             return;
         }
         // Keyboard shortcuts from Settings (none of them can be arrows,
@@ -1432,6 +1460,7 @@ fn PlayerScreen(id: String, start: u64) -> Element {
                     exit();
                 }
             }
+            RemoteKey::PlayPause if !showing => ctl.toggle_bare(&focus),
             RemoteKey::PlayPause => {
                 ctl.toggle_play();
                 ctl.poke();
@@ -1440,10 +1469,14 @@ fn PlayerScreen(id: String, start: u64) -> Element {
             // doesn't pause. Either way the controls show where the film is.
             RemoteKey::Play | RemoteKey::Pause => {
                 evt.prevent_default();
-                if *paused.peek() == (k == RemoteKey::Play) {
+                if *paused.peek() != (k == RemoteKey::Play) {
+                    ctl.poke();
+                } else if showing {
                     ctl.toggle_play();
+                    ctl.poke();
+                } else {
+                    ctl.toggle_bare(&focus);
                 }
-                ctl.poke();
             }
             RemoteKey::Stop => {
                 evt.prevent_default();
@@ -1457,6 +1490,14 @@ fn PlayerScreen(id: String, start: u64) -> Element {
                     -steps.back
                 });
                 ctl.poke();
+            }
+            // Left and Right go along the buttons, if the viewer wants that.
+            // The first press shows where they start.
+            RemoteKey::Left | RemoteKey::Right
+                if !showing && sideways == session::Sideways::Buttons =>
+            {
+                evt.prevent_default();
+                ctl.back_to_buttons(&focus);
             }
             // Right with the controls hidden: a tap jumps forward on release,
             // holding it plays at double speed (extras::Hold).
@@ -1473,8 +1514,6 @@ fn PlayerScreen(id: String, start: u64) -> Element {
             RemoteKey::Left | RemoteKey::Right if !showing || to_bar() => {
                 evt.prevent_default();
                 ctl.meant(true);
-                // From the bar, Down then goes to Play.
-                focus.remember("player-buttons", "player-play");
                 ctl.jump(if k == RemoteKey::Right {
                     steps.forward
                 } else {
@@ -1493,13 +1532,20 @@ fn PlayerScreen(id: String, start: u64) -> Element {
             }
             RemoteKey::Select if !showing => {
                 evt.prevent_default();
-                ctl.toggle_play();
-                ctl.poke();
+                // Held down, it would play and pause in turn.
+                if !evt.is_auto_repeating() {
+                    ctl.toggle_bare(&focus);
+                }
             }
             RemoteKey::Up | RemoteKey::Down | RemoteKey::Left | RemoteKey::Right => {
                 evt.prevent_default();
                 if !showing {
-                    ctl.poke();
+                    // Up from the scrub bar leaves the selection there.
+                    if k == RemoteKey::Up && focus.current().as_deref() == Some("player-scrub") {
+                        ctl.poke();
+                    } else {
+                        ctl.back_to_buttons(&focus);
+                    }
                     return;
                 }
                 ctl.poke();
@@ -1593,6 +1639,7 @@ fn PlayerScreen(id: String, start: u64) -> Element {
             // OLED keeps its own (darker) tokens.
             "data-theme": if app.appearance().theme == "oled" { "oled" } else { "dark" },
             "data-controls": if *ctl.visible.read() { "shown" } else { "hidden" },
+            "data-new": if new_controls() { "true" },
             "data-pause-screen": if (ctl.pause_idle)() && paused() && still_watching().is_none() { "true" } else { "false" },
             "data-raised": if raised { "true" } else { "false" },
             "data-sub-dim": if dim { "true" } else { "false" },

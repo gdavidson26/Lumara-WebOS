@@ -21,7 +21,7 @@ use lumara_core::updates::{Channel, Distribution, PluginUpdate, Release, channel
 use lumara_core::{CoreError, Platform};
 
 use crate::app::Route;
-use crate::components::Button;
+use crate::components::{Button, Work};
 use crate::controls::SwitchRow;
 use crate::i18n::t;
 use crate::screens::about::plugin_version;
@@ -80,6 +80,7 @@ pub fn Updates() -> Element {
     let mut found = use_signal(|| None::<Found>);
     let mut checking = use_signal(|| false);
     let mut busy = use_signal(|| false);
+    let mut work = use_signal(Work::default);
     let mut message = use_signal(|| None::<String>);
     let ch = update_channel(app.platform());
     let nav = navigator();
@@ -143,7 +144,7 @@ pub fn Updates() -> Element {
         });
     });
     let update_now = Callback::new(move |_: ()| {
-        busy.set(true);
+        work.set(Work::Running);
         message.set(None);
         spawn(async move {
             let Some(server) = conn.server() else { return };
@@ -181,7 +182,7 @@ pub fn Updates() -> Element {
                 })
                 .to_string(),
             ));
-            busy.set(false);
+            work.set(if done { Work::Done } else { Work::Idle });
         });
     });
 
@@ -244,8 +245,12 @@ pub fn Updates() -> Element {
                             onactivate: move |_| { nav.push(Route::UpdateNotes {}); } }
                     }
                     if admin && status.as_ref().is_some_and(|s| s.update_available) {
-                        Button { id: "about-update-now", primary: true, disabled: busy(),
-                            label: t("updates.update_now").to_string(), onactivate: move |_| update_now.call(()) }
+                        Button { id: "about-update-now", primary: true, disabled: busy(), work: work(),
+                            label: t(match work() {
+                                Work::Idle => "updates.update_now",
+                                Work::Running => "admin.install_busy",
+                                Work::Done => "admin.installed",
+                            }).to_string(), onactivate: move |_| update_now.call(()) }
                     }
                 }
                 if let Some(s) = status.clone() {

@@ -39,7 +39,7 @@ use crate::i18n::t;
 use crate::icons::Icon;
 use crate::item_actions::use_item_actions;
 use crate::media::{
-    Artwork, MediaCard, backdrop_url, guarded_url, hero_images, sized_url, spoiler_guarded,
+    Artwork, MediaCard, backdrop_url, hero_images, page_picture, sized_url, spoiler_guarded,
     use_backdrop,
 };
 use crate::screens::home::meta_line;
@@ -149,7 +149,7 @@ fn DetailsScreen(id: String) -> Element {
     if *backdrop.url.peek() != own_backdrop {
         backdrop.url.set(own_backdrop);
     }
-    let (mut back, back_hash, logo) = hero_images(&item);
+    let logo = hero_images(&item).2;
     // Episodes and seasons borrow their show's logo, which says nothing about
     // which one this is: their own title goes under it.
     let own_logo = item.logo.as_ref().is_none_or(|l| l.item_id == item.id);
@@ -161,9 +161,7 @@ fn DetailsScreen(id: String) -> Element {
     // Spoiler Guard: an unwatched episode's own art is blurred and its
     // summary hidden until the viewer asks for it (see `media::spoiler_guarded`).
     let guarded = spoiler_guarded(&item) && !revealed();
-    if guarded && let Some(own) = item.backdrop.as_ref().filter(|i| i.item_id == item.id) {
-        back = guarded_url(own);
-    }
+    let (back, back_hash) = page_picture(&item, revealed());
     let meta = meta_line(&item);
     let is_series = item.kind == ItemKind::Series;
     let playable = item.kind.is_playable();

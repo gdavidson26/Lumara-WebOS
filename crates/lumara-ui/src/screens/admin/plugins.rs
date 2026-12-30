@@ -10,6 +10,8 @@
 //! standard dashboard, so Lumara links there (`?stock=1`, a new tab) instead
 //! of drawing them. TVs can't open tabs, so the link isn't shown there.
 
+use std::time::Duration;
+
 use dioxus::prelude::*;
 use lumara_core::admin::plugins::{
     CatalogPackage, InstalledPlugin, PluginPage, PluginStatus, update_for,
@@ -18,9 +20,9 @@ use lumara_core::admin::plugins::{
 use super::catalog::{Catalog, InstallDialog, Repositories};
 use super::{stock_address, use_admin, use_stock_base};
 use crate::components::{Button, Dialog};
-use crate::focus::Focusable;
+use crate::focus::{FocusManager, Focusable, use_focus};
 use crate::i18n::t;
-use crate::session::use_connection;
+use crate::session::{Connection, use_connection};
 
 /// The three parts of the Plugins tab.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -29,6 +31,37 @@ enum View {
     Catalog,
     Repositories,
 }
+
+/// An install the server is working on, or has just finished.
+#[derive(Clone, PartialEq)]
+pub(super) struct Job {
+    /// The plugin's id.
+    pub guid: String,
+    pub state: JobState,
+}
+
+/// How an install is going.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum JobState {
+    Running,
+    /// Running for longer than most take.
+    Slow,
+    Done,
+    Failed,
+}
+
+/// Which plugin to install, and from where.
+#[derive(Clone, PartialEq)]
+struct Wanted {
+    name: String,
+    guid: String,
+    repository: String,
+}
+
+/// After this long the install question says why it may take a while.
+const SLOW: Duration = Duration::from_secs(15);
+/// How long "Installed" stays up before the question closes.
+const SHOW_DONE: Duration = Duration::from_millis(1200);
 
 /// Loaded once per visit to the tab and shared by its parts.
 #[derive(Clone, Copy)]
@@ -44,6 +77,9 @@ pub(super) struct PluginsCtx {
     pub message: Signal<Option<String>>,
     /// The package whose install is being confirmed.
     pub installing: Signal<Option<CatalogPackage>>,
+    /// The last install that was started.
+    pub job: Signal<Option<Job>>,
+    wanted: Signal<Option<Wanted>>,
     /// The Server screen's shared state (connection, restart banner).
     pub admin: super::AdminCtx,
     installed_rev: Signal<u32>,
@@ -56,6 +92,47 @@ impl PluginsCtx {
     pub fn reload_installed(self) {
         bump(self.installed_rev);
         self.admin.refresh();
+    }
+
+    /// Asks whether to install `package`; how the last install went is over.
+    pub fn ask(self, package: CatalogPackage) {
+        let (mut job, mut installing) = (self.job, self.installing);
+        let over = !matches!(
+            job.peek().as_ref().map(|j| j.state),
+            Some(JobState::Running | JobState::Slow)
+        );
+        if over {
+            job.set(None);
+        }
+        installing.set(Some(package));
+    }
+
+    /// Has the server install a plugin. Runs in the tab's own scope, so it is
+    /// followed to the end when the question is closed meanwhile.
+    pub fn install(self, name: String, guid: String, repository: String) {
+        let (mut job, mut wanted) = (self.job, self.wanted);
+        job.set(Some(Job {
+            guid: guid.clone(),
+            state: JobState::Running,
+        }));
+        wanted.set(Some(Wanted {
+            name,
+            guid,
+            repository,
+        }));
+    }
+
+    /// Notes how the install of `guid` is going, unless another one has been
+    /// started since.
+    fn mark(self, guid: &str, state: JobState) {
+        let mut job = self.job;
+        let ours = job.peek().as_ref().is_some_and(|j| j.guid == guid);
+        if ours {
+            job.set(Some(Job {
+                guid: guid.to_string(),
+                state,
+            }));
+        }
     }
 
     /// Reloads the catalogue (after a repository change).
@@ -87,6 +164,8 @@ pub(super) fn Plugins() -> Element {
         pages: Signal::new(Vec::new()),
         message: Signal::new(None),
         installing: Signal::new(None),
+        job: Signal::new(None),
+        wanted: Signal::new(None),
         installed_rev: Signal::new(0),
         catalog_rev: Signal::new(0),
     });
@@ -117,6 +196,13 @@ pub(super) fn Plugins() -> Element {
             let Some(server) = conn.server() else { return };
             catalog.set(Some(server.catalog().await.ok()));
         });
+    });
+    let focus = use_focus();
+    let wanted = ctx.wanted;
+    use_effect(move || {
+        if let Some(w) = wanted() {
+            spawn(follow_install(ctx, conn, focus.clone(), w));
+        }
     });
     use_hook(move || {
         spawn(async move {
@@ -161,6 +247,65 @@ pub(super) fn Plugins() -> Element {
             View::Repositories => rsx! { Repositories {} },
         }
         if ctx.installing.read().is_some() { InstallDialog {} }
+    }
+}
+
+/// Asks the server to install a plugin and shows how it goes. The server
+/// answers when the plugin is in place (Jellyfin's `InstallPackage` waits for
+/// the download), and says nothing in between.
+async fn follow_install(ctx: PluginsCtx, conn: Connection, focus: FocusManager, w: Wanted) {
+    let (mut message, mut installing) = (ctx.message, ctx.installing);
+    let Some(server) = conn.server() else {
+        ctx.mark(&w.guid, JobState::Failed);
+        return;
+    };
+    message.set(None);
+    let slow = spawn({
+        let guid = w.guid.clone();
+        async move {
+            crate::time::sleep(SLOW).await;
+            ctx.mark(&guid, JobState::Slow);
+        }
+    });
+    let done = server
+        .install_package(&w.name, &w.guid, &w.repository)
+        .await
+        .is_ok();
+    slow.cancel();
+    let asked = move |guid: &str| {
+        installing
+            .peek()
+            .as_ref()
+            .is_some_and(|p: &CatalogPackage| p.guid == guid)
+    };
+    if !done {
+        ctx.mark(&w.guid, JobState::Failed);
+        // The open question says so itself.
+        if !asked(&w.guid) {
+            message.set(Some(t("admin.install_failed").replace("{name}", &w.name)));
+        }
+        return;
+    }
+    ctx.mark(&w.guid, JobState::Done);
+    // The plugin's new version and the restart banner.
+    ctx.reload_installed();
+    message.set(Some(t("admin.installed_now").replace("{name}", &w.name)));
+    crate::time::sleep(SHOW_DONE).await;
+    if !asked(&w.guid) {
+        return;
+    }
+    installing.set(None);
+    // The Update button is gone now. Restarting is what's left to do, so the
+    // selection goes there, unless it has been moved in the meantime.
+    for _ in 0..20 {
+        crate::time::sleep(Duration::from_millis(100)).await;
+        let at = focus.current().unwrap_or_default();
+        let stayed = !focus.current_is_registered()
+            || at.starts_with("admin-plugin-update-")
+            || at.starts_with("admin-pkg-");
+        if !stayed || focus.focus("admin-banner-restart") {
+            break;
+        }
     }
 }
 
@@ -262,12 +407,13 @@ fn PluginCard(plugin: InstalledPlugin, onremove: EventHandler<Removing>) -> Elem
             });
         }
     };
+    // Two versions of a plugin can be listed at once.
+    let row = format!("{}-{}", p.id, p.version);
     let remove = Removing {
         id: p.id.clone(),
         version: p.version.clone(),
         name: p.name.clone(),
     };
-    let mut installing = ctx.installing;
     let update_note = update
         .as_ref()
         .map(|u| t("admin.update_available").replace("{v}", &u.version));
@@ -287,22 +433,22 @@ fn PluginCard(plugin: InstalledPlugin, onremove: EventHandler<Removing>) -> Elem
                 if let Some(note) = update_note { p { class: "lm-admin-update", "{note}" } }
                 div { class: "lm-form-actions",
                     if let (Some(_), Some(pkg)) = (update.as_ref(), package.clone()) {
-                        Button { id: format!("admin-plugin-update-{}", p.id), primary: true, label: t("admin.update").to_string(),
+                        Button { id: format!("admin-plugin-update-{row}"), primary: true, label: t("admin.update").to_string(),
                             aria_label: t("admin.update_named").replace("{name}", &p.name),
-                            onactivate: move |_| installing.set(Some(pkg.clone())) }
+                            onactivate: move |_| ctx.ask(pkg.clone()) }
                     }
                     if let Some(url) = settings_url {
-                        Button { id: format!("admin-plugin-settings-{}", p.id), label: t("admin.plugin_settings").to_string(),
+                        Button { id: format!("admin-plugin-settings-{row}"), label: t("admin.plugin_settings").to_string(),
                             aria_label: t("admin.plugin_settings_named").replace("{name}", &p.name),
                             onactivate: move |_| lumara_platform::hosted::open_in_new_tab(&url) }
                     }
                     if p.status.can_disable() || p.status.can_enable() {
-                        Button { id: format!("admin-plugin-toggle-{}", p.id), disabled: busy(),
+                        Button { id: format!("admin-plugin-toggle-{row}"), disabled: busy(),
                             label: if p.status.can_enable() { t("admin.plugin_enable").to_string() } else { t("admin.plugin_disable").to_string() },
                             onactivate: toggle }
                     }
                     if p.can_uninstall && p.status != PluginStatus::Deleted {
-                        Button { id: format!("admin-plugin-remove-{}", p.id), label: t("admin.plugin_remove").to_string(),
+                        Button { id: format!("admin-plugin-remove-{row}"), label: t("admin.plugin_remove").to_string(),
                             aria_label: t("admin.plugin_remove_named").replace("{name}", &p.name),
                             onactivate: move |_| onremove.call(remove.clone()) }
                     }

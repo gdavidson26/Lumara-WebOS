@@ -12,12 +12,17 @@ use lumara_playback::{AudioSwitch, DeviceCapabilities, Rung, audio_switch};
 use super::jump::{Run, SETTLE_MS};
 use super::lanes::Lanes;
 use super::session::{self, Extras, Failure, Prepared, Tracks};
+use crate::focus::FocusManager;
 use crate::i18n::t;
 use crate::viewing::{Sleep, Viewing};
 
 /// How long the player sits paused and untouched before the pause screen
 /// replaces the controls.
 const PAUSE_SCREEN_AFTER: Duration = Duration::from_secs(6);
+
+/// The Play button and the row it's in.
+const PLAY: &str = "player-play";
+const BUTTONS: &str = "player-buttons";
 
 /// Which side panel is open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,6 +78,8 @@ pub(crate) struct Ctl {
     pub visible: Signal<bool>,
     /// When the controls last went away by themselves (`now_ms`).
     pub hid_at: Signal<f64>,
+    /// When they last came up (`now_ms`).
+    pub shown_at: Signal<f64>,
     /// Tells slips between the bar and the buttons from presses that are meant.
     pub lanes: Signal<Lanes>,
     pub activity: Signal<u64>,
@@ -229,8 +236,43 @@ impl Ctl {
         });
     }
 
+    /// Play or Pause from the bare picture. The controls come up with Play
+    /// selected, so the next OK undoes it, whichever button was used last;
+    /// that one is still remembered ([`Self::back_to_buttons`]).
+    pub fn toggle_bare(self, focus: &FocusManager) {
+        self.toggle_play();
+        self.poke();
+        if focus.current().as_deref() == Some(PLAY) {
+            return;
+        }
+        let last = focus.remembered(BUTTONS);
+        focus.focus(PLAY);
+        let focus = focus.clone();
+        spawn(async move {
+            crate::time::sleep(Duration::from_millis(32)).await;
+            // Unless the viewer has gone on from there already.
+            if focus.current().as_deref() == Some(PLAY)
+                && let Some(last) = last
+            {
+                focus.remember(BUTTONS, &last);
+            }
+        });
+    }
+
+    /// The controls come up for an arrow, on the button that was used last.
+    pub fn back_to_buttons(self, focus: &FocusManager) {
+        self.poke();
+        let last = focus.remembered(BUTTONS);
+        if !last.is_some_and(|id| focus.focus(&id)) {
+            focus.focus(PLAY);
+        }
+    }
+
     /// Shows the controls and restarts the hide timer.
     pub fn poke(mut self) {
+        if !*self.visible.peek() {
+            self.shown_at.set(crate::time::now_ms());
+        }
         self.visible.set(true);
         if *self.pause_idle.peek() {
             self.pause_idle.set(false);

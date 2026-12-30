@@ -106,6 +106,7 @@ const PLAYBACK: &[Group] = &[
         settings: &[
             "playback.seek_step",
             "playback.seek_back",
+            "playback.left_right",
             "playback.resume_rewind",
             "playback.controls_hide",
             "playback.rating_at_start",
