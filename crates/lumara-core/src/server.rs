@@ -155,6 +155,13 @@ pub trait MediaServer {
     /// Tells the server to stop converting for this playback (frees its CPU).
     fn stop_encoding(&self, play_session_id: &str) -> BoxFuture<'_, CoreResult<()>>;
 
+    /// Downloads `bytes` of nothing in particular, so the caller can time the
+    /// connection.
+    fn speed_test(&self, bytes: u32) -> BoxFuture<'_, CoreResult<()>> {
+        let _ = bytes;
+        Box::pin(async { Err(CoreError::Unsupported { platform: "server" }) })
+    }
+
     /// What the server is converting for this device right now, for the
     /// player's info. `None` when it converts nothing or can't say.
     fn conversion(&self) -> BoxFuture<'_, CoreResult<Option<Conversion>>> {

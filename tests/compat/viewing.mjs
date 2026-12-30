@@ -87,6 +87,38 @@ const forward = (req, res) => {
 };
 const vanishing = createServer((req, res) => (gone ? res.destroy() : forward(req, res)));
 await new Promise((ready) => vanishing.listen(0, '127.0.0.1', ready));
+// The mock server at the end of a line that's too thin for its film, and with
+// films that have no logo.
+const thin = { asked: [], tests: 0 };
+const thinned = createServer((req, res) => {
+  const chunks = [];
+  req.on('data', (c) => chunks.push(c)).on('end', () => {
+    const body = Buffer.concat(chunks), play = /PlaybackInfo/.test(req.url) && req.method === 'POST';
+    if (play) thin.asked.push(JSON.parse(body.toString()));
+    if (/BitrateTest/.test(req.url) && req.method === 'GET') thin.tests++;
+    const headers = { ...req.headers };
+    delete headers['accept-encoding'];
+    const on = ask(mock + req.url, { method: req.method, headers }, (got) => {
+      const back = [];
+      got.on('data', (c) => back.push(c)).on('end', async () => {
+        let out = Buffer.concat(back);
+        if (/json/.test(got.headers['content-type'] || '')) {
+          const text = out.toString().replace(/"Logo":"[^"]*",?/g, '').replace(/,}/g, '}');
+          // An 8 Mbps film; 64 KB in two seconds is a quarter of a megabit.
+          out = Buffer.from(play ? text.replace('"Bitrate":40000', '"Bitrate":8000000') : text);
+        }
+        if (/BitrateTest/.test(req.url) && req.method === 'GET') await sleep(2000);
+        const h = { ...got.headers, 'content-length': out.length };
+        delete h['transfer-encoding'];
+        res.writeHead(got.statusCode, h);
+        res.end(out);
+      });
+    });
+    on.on('error', () => res.destroy());
+    on.end(body);
+  });
+});
+await new Promise((ready) => thinned.listen(0, '127.0.0.1', ready));
 const slow = createServer((req, res) => {
   if (holding.on && /\/Images\//.test(req.url)) {
     holding.now.add(res);
@@ -117,7 +149,18 @@ const film = { MediaType: 'movie', TmdbId: 900, Title: 'The Quiet Harbor', Year:
 const titlePage = (asked) => ({ Item: { ...film, Status: asked ? 'processing' : 'unknown' }, Tagline: '', Genres: ['Drama'], Runtime: 112,
   Companies: [], CompanyLinks: [], Seasons: [], Cast: [], CanRequest: !asked, CanRequest4k: false, OnWatchlist: false, OpenIssues: 0,
   Requests: asked ? [{ ...film, Id: 1, Status: 'pending', MediaStatus: 'pending', Is4k: false, Seasons: [], RequestedBy: 'demo', Mine: true,
-    Created: '2026-12-28T17:12:36Z', CanApprove: false, CanCancel: true }] : [] });
+    Created: '2026-12-28T17:12:36Z', CanApprove: false, CanCancel: true, Releases: [{ Date: '2098-11-20', Kind: 'cinema' }, { Date: '2099-02-09', Kind: 'digital' }] }] : [] });
+// The list of requests: what Radarr and Sonarr know about the date, a film
+// that's out, and one from a plugin that says nothing about dates.
+const asked = (Id, Title, more) => ({ ...film, Id, TmdbId: 900 + Id, Title, Status: 'approved', MediaStatus: 'processing', Is4k: false, Seasons: [],
+  RequestedBy: 'demo', Mine: true, Created: '2026-12-28T17:12:36Z', CanApprove: false, CanCancel: true, ...more });
+plugin.Requests = { Page: 1, TotalPages: 1, Results: [
+  asked(1, 'The Quiet Harbor', { Releases: [{ Date: '2098-11-20', Kind: 'cinema' }, { Date: '2099-02-09', Kind: 'digital' }] }),
+  asked(2, 'A Lamp in the Fog', { MediaType: 'tv', Seasons: [2], Releases: [{ Date: '2099-03-04T12:00:00Z', Kind: 'episode' }] }),
+  asked(3, 'The Long Way Down to the Very Last Station', { Status: 'pending', MediaStatus: 'pending', Releases: [{ Date: '2099-05-22', Kind: 'cinema' }] }),
+  asked(4, 'Already Out', { Releases: [{ Date: '2019-10-04', Kind: 'cinema' }, { Date: '2020-01-31', Kind: 'digital' }] }),
+  asked(5, 'No Date Yet', {}),
+] };
 plugin['Requests/Title/movie/900'] = titlePage(false);
 const seerr = createServer((req, res) => {
   const path = (/^\/Lumara\/([^?]*)/.exec(req.url) || [])[1];
@@ -158,7 +201,8 @@ const HEAVY = { Index: 1, Type: 'Audio', Codec: 'truehd', Channels: 8, BitRate: 
 const CONVERTING = [{ Id: 's', DeviceId: 'd', TranscodingInfo: { AudioCodec: 'aac', VideoCodec: 'h264', Container: 'ts', IsVideoDirect: true, IsAudioDirect: false,
   Bitrate: 4390000, Width: 1280, Height: 720, AudioChannels: 6, TranscodeReasons: ['AudioCodecNotSupported'] } }];
 
-// `about.converted`: only the film's sound is converted. `about.hdr`: the film is HDR. `about.provider`: the server can fetch
+// `about.film`: more about its picture, `about.sound` about its first sound track. `about.desktop`: a computer with an HDR
+// screen instead of a TV. `about.converted`: only the film's sound is converted. `about.hdr`: the film is HDR. `about.provider`: the server can fetch
 // subtitles, and this account may ask it to.
 async function run(kind, settings, steps, at = mock, about = {}) {
   if (only && only !== kind) return;
@@ -192,7 +236,7 @@ async function run(kind, settings, steps, at = mock, about = {}) {
         if (request.method === 'GET') about.told = (about.told || 0) + 1;
         return answer(requestId, 'application/json', request.method === 'GET' ? JSON.stringify(CONVERTING) : '');
       }
-      const tracks = about.converted ? [HEAVY] : about.added
+      const tracks = about.sound ? [{ ...TRACKS[0], ...about.sound }] : about.converted ? [HEAVY] : about.added
         ? [...TRACKS.slice(0, 2), { ...ADDED, Index: 3, DeliveryUrl: '/test-subtitles/3.vtt' }, ...TRACKS.slice(2).map((s) => ({ ...s, Index: s.Index + 1 }))]
         : TRACKS;
       // The mock server doesn't say what an account may do.
@@ -214,6 +258,7 @@ async function run(kind, settings, steps, at = mock, about = {}) {
         const source = body.MediaSources[0];
         source.MediaStreams = source.MediaStreams.filter((s) => s.Type === 'Video').concat(tracks);
         if (about.hdr) Object.assign(source.MediaStreams[0], { VideoRange: 'HDR', VideoRangeType: 'HDR10', BitDepth: 10, Codec: 'hevc', Profile: 'Main 10' });
+        if (about.film) Object.assign(source.MediaStreams[0], about.film);
         Object.assign(source, { SupportsDirectPlay: true, SupportsDirectStream: true, Container: 'mp4', TranscodingUrl: undefined,
           DefaultAudioStreamIndex: 1, DefaultSubtitleStreamIndex: undefined });
         if (about.converted) {
@@ -236,8 +281,11 @@ async function run(kind, settings, steps, at = mock, about = {}) {
       ...(about.provider ? [{ urlPattern: '*RemoteSearch/Subtitles*' }, { urlPattern: '*/Users/Me*', requestStage: 'Response' }, { urlPattern: '*/Items/m-bbb*', requestStage: 'Response' }] : [])] });
     await send('Emulation.setFocusEmulationEnabled', { enabled: true });
     await send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
-    await send('Emulation.setUserAgentOverride', { userAgent: TV });
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: standIn(settings) });
+    if (!about.desktop) await send('Emulation.setUserAgentOverride', { userAgent: TV });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: about.desktop
+      ? `if (!localStorage.getItem('lumara.settings.v1')) localStorage.setItem('lumara.settings.v1', ${JSON.stringify(JSON.stringify(settings))});
+        (function () { var ask = window.matchMedia.bind(window); window.matchMedia = function (q) { return ask(/dynamic-range: high/.test(q) ? 'all' : q); }; })();`
+      : standIn(settings) });
     await send('Page.navigate', { url: `http://127.0.0.1:${port}/index.html` });
     await drive.signIn(at);
     await drive.until('Home', `document.querySelectorAll('.lm-card').length > 6`);
@@ -263,6 +311,34 @@ async function run(kind, settings, steps, at = mock, about = {}) {
 }
 
 const film2 = { hdr: true, provider: true };
+const formatsTv = { hdr: true }, formatsPc = { hdr: true, desktop: true }, formatsOff = { hdr: true };
+// Plays the film once per case and reads the badges: [name, picture, sound, badges].
+const formats = (about, cases) => async ({ evaluate, until, playing, shot, key, is }) => {
+  for (const [name, film, sound, want] of cases) {
+    about.film = { Width: 3840, Height: 1600, ...film };
+    about.sound = sound;
+    await evaluate(`window.__lumaraGo('/')`);
+    await until('Home again', `document.querySelectorAll('.lm-card').length > 6`);
+    await evaluate(`window.__lumaraGo('/item/m-bbb')`);
+    await until('Play', `document.activeElement.getAttribute('data-focus-id') === 'details-primary'`);
+    await key(13, 'Enter');
+    await playing(name);
+    await key(38, 'ArrowUp');
+    await sleep(700);
+    const got = JSON.parse(await evaluate(`(function () {
+      var box = function (s) { var e = document.querySelector(s); if (!e) return null; var b = e.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom }; };
+      var name = box('.lm-player-title .lm-player-logo') || box('.lm-player-title h1');
+      var all = [].map.call(document.querySelectorAll('.lm-player-format'), function (e) { var b = e.getBoundingClientRect(); return { text: e.innerText, l: b.left, r: b.right, t: b.top, b: b.bottom }; });
+      return JSON.stringify({ name: name, all: all, wide: document.documentElement.scrollWidth - innerWidth }); })()`));
+    await shot(`formats-${name.replace(/ /g, '-')}${about.desktop ? '-desktop' : ''}`);
+    is(`${name}: the badges`, got.all.map((b) => b.text).join(', ') === want, got.all.map((b) => b.text).join(', ') || 'none');
+    if (want) {
+      is(`${name}: beside the title, in one line`, got.all.every((b, i) => b.l >= (i ? got.all[i - 1].r : got.name.r) + 4 && Math.abs((b.t + b.b) / 2 - (got.name.t + got.name.b) / 2) < 1.5) && got.wide <= 0, JSON.stringify([got.name, ...got.all.map((b) => [b.l, b.r, b.t, b.b].map(Math.round))]));
+    }
+    await key(461); await key(461); await key(27, 'Escape'); await key(27, 'Escape');
+    await until('the player closed', `!document.querySelector('.lm-player')`);
+  }
+};
 try {
   await Promise.all([
     run('player', choices({ 'playback.audio_language': 'fr', 'playback.subtitle_language': 'en', 'playback.subtitle_mode': 'always', 'tv.key_red': 'sleep' }),
@@ -928,6 +1004,8 @@ try {
       await until('the answer', `!document.querySelector('.lm-dialog') && !document.querySelector('[data-focus-id="title-primary"]')`);
       await sleep(500);
       await shot('requested');
+      const when = await evaluate(`[].map.call(document.querySelectorAll('.lm-request-release'), function (e) { return e.innerText; }).join(' + ')`);
+      is('both dates are on its page', /^In cinemas .*2098 \+ Digital release .*2099$/.test(when), when);
       is('after asking, a button beside it is selected', /^title-/.test(await focused()), await focused());
       await right();
       is('and the arrows go on from there', /^title-/.test(await focused()), await focused());
@@ -948,6 +1026,158 @@ try {
       await sleep(600);
       is('confirming withdraws it, with something selected', plugin.canceled === 1 && /^title-/.test(await focused()), await focused());
     }, `http://127.0.0.1:${seerr.address().port}`),
+
+    run('requests', choices({}), async ({ evaluate, until, shot, is }) => {
+      await until('Discover in the bar', `!!document.querySelector('[data-focus-id="nav-discover"]')`);
+      await evaluate(`window.__lumaraGo('/requests/all')`);
+      await until('the list', `document.querySelectorAll('.lm-req-row').length === 5`);
+      await sleep(700);
+      const rows = JSON.parse(await evaluate(`JSON.stringify([].map.call(document.querySelectorAll('.lm-req-row'), function (r) {
+        var pill = r.querySelector('.lm-status-pill'), dates = [].slice.call(r.querySelectorAll('.lm-req-release')), text = r.querySelector('.lm-req-text');
+        var box = function (e) { return e.getBoundingClientRect(); }, p = box(pill), x = box(text);
+        return { pill: pill.innerText, dates: dates.map(function (d) { return d.innerText; }), label: r.querySelector('.lm-req-main').getAttribute('aria-label'),
+          under: dates.every(function (d, i) { return box(d).top >= box(i ? dates[i - 1] : pill).bottom - 0.5 && Math.abs(box(d).right - p.right) < 1.5; }),
+          clear: dates.concat(pill).every(function (d) { return x.right <= box(d).left + 0.5; }) }; }))`));
+      await shot('requests');
+      is('approved ones say Requested', rows.filter((r) => r.pill === 'Requested').length === 4 && !/on its way/i.test(await evaluate('document.body.innerText')), rows.map((r) => r.pill).join(', '));
+      const dated = [[/^In cinemas .*2098/, /^Digital release .*2099/], [/^Next episode .*2099/], [/^In cinemas .*2099/], [/^In cinemas .*2019/, /^Digital release .*2020/], []];
+      is('films with their cinema and digital dates, shows with the next episode', rows.every((r, i) => r.dates.length === dated[i].length && r.dates.every((d, k) => dated[i][k].test(d))),
+        rows.map((r) => r.dates.join(' + ')).join(' | '));
+      is('under the status, clear of the title', rows.every((r) => r.under && r.clear), JSON.stringify(rows.map((r) => [r.under, r.clear])));
+      const edge = JSON.parse(await evaluate(`JSON.stringify([].map.call(document.querySelectorAll('.lm-req-row .lm-status-pill'), function (p) { return Math.round(p.getBoundingClientRect().right); }))`));
+      is('one straight column', Math.max(...edge) - Math.min(...edge) <= 1, edge.join(', '));
+      is('and said aloud', rows[0].dates.every((d) => rows[0].label.includes(d)), rows[0].label);
+    }, `http://127.0.0.1:${seerr.address().port}`),
+
+    // The age rating, once the controls have gone for the first time.
+    run('rating', choices({ 'playback.controls_hide': '3', 'appearance.motion': 'standard' }), async ({ v, evaluate, until, playing, shot, key, is }) => {
+      const now = async () => JSON.parse(await evaluate(`(function () { var e = document.querySelector('.lm-rating'); if (!e) return 'null';
+        var b = e.getBoundingClientRect(), l = e.querySelector('.lm-rating-line').getBoundingClientRect(), t = e.querySelector('.lm-rating-text');
+        return JSON.stringify({ text: t.innerText, label: e.getAttribute('aria-label'), left: b.left, top: b.top, line: l.height, full: b.height, color: getComputedStyle(e.querySelector('.lm-rating-line')).backgroundColor,
+          slid: new DOMMatrix(getComputedStyle(t).transform).m41, hidden: document.querySelector('.lm-player').getAttribute('data-controls'), op: +getComputedStyle(document.querySelector('.lm-player-chrome')).opacity }); })()`));
+      // Every frame from its first to its last.
+      const film = async (open, step) => {
+        await open();
+        await playing(step);
+        const early = await now();
+        await evaluate(`window.__seen = []; (function look() { var e = document.querySelector('.lm-rating'); if (e) { var l = e.querySelector('.lm-rating-line').getBoundingClientRect();
+          window.__seen.push([performance.now(), l.height / e.getBoundingClientRect().height, new DOMMatrix(getComputedStyle(e.querySelector('.lm-rating-text')).transform).m41]); } window.__looking = requestAnimationFrame(look); })()`);
+        await until(`the rating of ${step}`, `!!document.querySelector('.lm-rating')`);
+        await sleep(1200);
+        return { early, at: await now() };
+      };
+      const first = await film(() => evaluate(`window.__lumaraGo('/play/m-bbb/0')`), 'the film');
+      await shot('rating');
+      is('not before the controls have gone', !first.early && first.at.hidden === 'hidden' && first.at.op < 0.02, `${first.at.hidden}, controls at ${first.at.op}`);
+      is('its rating, said in full', first.at.text === 'PG' && first.at.label === 'Rated PG', `${first.at.text}, ${first.at.label}`);
+      await until('it leaves', `!document.querySelector('.lm-rating')`, 6000);
+      const seen = JSON.parse(await evaluate('JSON.stringify(window.__seen)'));
+      const length = seen[seen.length - 1][0] - seen[0][0], peak = seen.findIndex((s) => s[1] > 0.99 && Math.abs(s[2]) < 0.5);
+      is('the line grows, the rating slides out, both go back', seen[0][1] < 0.6 && seen[0][2] < -20 && peak > 0 && seen[seen.length - 1][1] < 0.3 && seen[seen.length - 1][2] < -20 && length > 4500 && length < 5600,
+        `${seen.length} frames in ${Math.round(length)} ms, line ${seen[0][1].toFixed(2)} to 1 to ${seen[seen.length - 1][1].toFixed(2)}`);
+      // The clip is short: back to its beginning for a second look.
+      await evaluate(`${v}.currentTime = 0.5`);
+      await key(40, 'ArrowDown');
+      await sleep(5200);
+      const later = JSON.parse(await evaluate(`JSON.stringify({ controls: document.querySelector('.lm-player').getAttribute('data-controls'), at: ${v}.currentTime, of: ${v}.duration, paused: ${v}.paused })`));
+      is('once only', !await now() && later.controls === 'hidden', JSON.stringify(later));
+      // One episode runs into the next, which has no rating itself, but its show does.
+      await key(461);
+      await until('out of the film', `!document.querySelector('.lm-player')`);
+      await evaluate(`window.__lumaraGo('/play/e-cam-1/0')`);
+      await playing('the first episode');
+      await evaluate(`${v}.currentTime = ${v}.duration - 0.6`);
+      const second = await film(() => until('the next episode', `(function () { var v = ${v}; return v && v.currentTime < 5 && v.readyState > 2 && !v.paused; })()`, 15000), 'the next episode');
+      is("an episode's from its show", second.at.text === 'G', second.at.text);
+      await key(40, 'ArrowDown');
+      await sleep(500);
+      is('it makes way for the controls', !await now(), 'gone at once');
+    }),
+    run('rating off', { version: 1, layers: { global: { 'playback.controls_hide': { type: 'choice', value: '3' }, 'playback.rating_at_start': { type: 'bool', value: false } } } }, async ({ evaluate, until, playing, is }) => {
+      await evaluate(`window.__lumaraGo('/play/m-bbb/0')`);
+      await playing('the film');
+      await until('the controls gone', `document.querySelector('.lm-player').getAttribute('data-controls') === 'hidden'`, 9000);
+      await sleep(1500);
+      is('nothing shows', !await evaluate(`!!document.querySelector('.lm-rating')`), 'no rating');
+    }),
+
+    // What's playing, in words beside the title: what the screen shows, not
+    // what the file has.
+    run('formats', choices({}), formats(formatsTv, [
+      ['dolby vision', { VideoRangeType: 'DOVIWithHDR10Plus' }, { Codec: 'eac3', Channels: 6, Profile: 'Dolby Digital Plus + Dolby Atmos' }, '4K, HDR10, Dolby Atmos'],
+      ['hdr10plus', { VideoRangeType: 'HDR10Plus' }, {}, '4K, HDR10'],
+      ['plain', { VideoRangeType: 'SDR', Width: 1920, Height: 1080, Codec: 'h264', BitDepth: 8, Profile: 'High' }, {}, ''],
+    ]), mock, formatsTv),
+    // A monitor may well have HDR10+, and a browser can't say it doesn't.
+    run('formats desktop', choices({}), formats(formatsPc, [
+      ['hdr10plus', { VideoRangeType: 'HDR10Plus', Codec: 'av1', Profile: 'Main' }, {}, '4K, HDR10+'],
+      ['dolby vision', { VideoRangeType: 'DOVIWithHDR10', Codec: 'av1', Profile: 'Main' }, {}, '4K, HDR10'],
+    ]), mock, formatsPc),
+    run('formats off', { version: 1, layers: { global: { 'playback.format_badges': { type: 'bool', value: false } } } },
+      formats(formatsOff, [['off', { VideoRangeType: 'HDR10Plus' }, {}, '']]), mock, formatsOff),
+
+    // A film without a logo: its title goes to the corner as text.
+    run('words', choices({ 'appearance.motion': 'standard' }), async ({ evaluate, until, shot, ok, is }) => {
+      await evaluate(readFileSync(join(here, 'scene.js'), 'utf8'));
+      await evaluate(`window.__lumaraGo('/item/m-bbb')`);
+      await until('Play', `document.activeElement.getAttribute('data-focus-id') === 'details-primary'`);
+      await sleep(900);
+      await evaluate(`(function () { var play = HTMLMediaElement.prototype.play;
+        HTMLMediaElement.prototype.play = function () { var v = this; return new Promise(function (done) { window.__roll = function () { done(play.call(v)); }; }); }; })()`);
+      // The letters themselves, whatever room their lines leave.
+      const ink = (which) => `(function () { var e = document.querySelector(${JSON.stringify(which)}); if (!e) return null; var r = document.createRange(); r.selectNodeContents(e); var b = r.getBoundingClientRect(); return JSON.stringify([b.left, b.top + b.height / 2, b.width]); })()`;
+      const page = JSON.parse(await evaluate(ink('.lm-details-body h1')));
+      const seen = evaluate(`window.watchScene(1300).then(JSON.stringify)`);
+      await sleep(100);
+      await ok();
+      const frames = JSON.parse(await seen), at = frames.findIndex((f) => f.over || f.player), after = frames.slice(at);
+      is('one title all the way', after.every((f) => f.names.length > 0 && f.names.every((n) => Math.abs(n.box[0] - f.names[0].box[0]) < 1.5)), `${after.filter((f) => !f.names.length).length} of ${after.length} frames without`);
+      is('it leaves from the page', Math.abs(after[0].names[0].box[0] - page[0]) < 30, `${Math.round(page[0])} to ${after[0].names[0].box[0]}`);
+      await shot('words');
+      const drawn = JSON.parse(await evaluate(ink('.lm-lights .lm-lights-name'))), own = JSON.parse(await evaluate(ink('.lm-player-title h1')));
+      is("and lands on the player's own", drawn.every((n, i) => Math.abs(n - own[i]) < 1), `${drawn.map(Math.round)} and ${own.map(Math.round)}`);
+      await evaluate(`window.__roll()`);
+      await until("the player's own", `getComputedStyle(document.querySelector('.lm-player-title h1')).visibility === 'visible'`);
+      await shot('words-rolling');
+    }, `http://127.0.0.1:${thinned.address().port}`),
+
+    // A film that never starts because the line is too thin.
+    run('thin', choices({}), async ({ evaluate, until, shot, focused, ok, right, is }) => {
+      await until('Home', `document.querySelectorAll('.lm-card').length > 6`);
+      await evaluate(`(function () { var play = HTMLMediaElement.prototype.play;
+        HTMLMediaElement.prototype.play = function () { var v = this; return new Promise(function (done) { window.__roll = function () { done(play.call(v)); }; }); }; })()`);
+      await evaluate(`window.__lumaraGo('/play/m-bbb/4')`);
+      await sleep(6000);
+      is('no message for an ordinary wait', !(await evaluate(`!!document.querySelector('.lm-player-problem')`)), 'after 6 s');
+      const card = `!!document.querySelector('[data-focus-id="player-slow-wait"]')`, words = `document.querySelector('.lm-player-problem').innerText`;
+      await until('the message', card, 14000);
+      await sleep(400);
+      await shot('thin');
+      is('it says how slow', /8\sMbps/.test(await evaluate(words)) && /2\d\d\skbps/.test(await evaluate(words)), (await evaluate(words)).replace(/\n+/g, ' / '));
+      is('its buttons in one row', await evaluate(`new Set([].map.call(document.querySelectorAll('.lm-player-problem .lm-button'), function (b) { return b.offsetTop; })).size`) === 1, 'three of them');
+      is('with Lower quality selected', (await focused()) === 'player-slow-lower', await focused());
+      await right();
+      is('and Keep waiting beside it', (await focused()) === 'player-slow-wait', await focused());
+      await evaluate(`document.querySelector('[data-focus-id="player-slow-lower"]').focus()`);
+      const before = thin.asked.length, first = thin.asked[0];
+      await ok();
+      await until('a new stream', `!(${card})`);
+      await sleep(900);
+      const now = thin.asked[before] || {};
+      is('it asks for the lower one', now.MaxStreamingBitrate === 420000 && now.EnableDirectPlay === false && now.AllowVideoStreamCopy === false && now.DeviceProfile.MaxStreamingBitrate === 420000,
+        `${now.MaxStreamingBitrate}, was ${first.MaxStreamingBitrate || first.DeviceProfile.MaxStreamingBitrate}`);
+      is('from the same place', now.StartTimeTicks === 40000000, `${now.StartTimeTicks}`);
+      is('the original was asked for first', first.EnableDirectPlay && first.AllowVideoStreamCopy, `${first.EnableDirectPlay}`);
+      // Still stuck, at the lowest there is.
+      await until('the message again', card, 34000);
+      await sleep(300);
+      await shot('thin-lowest');
+      is('nothing lower is offered', !(await evaluate(`!!document.querySelector('[data-focus-id="player-slow-lower"]')`)) && (await focused()) === 'player-slow-wait', await focused());
+      await evaluate(`(window.__roll(), 1)`);
+      await until('it goes away by itself once the film runs', `!(${card})`, 9000);
+      is('and the film plays', await evaluate(`(function () { var v = document.querySelector('video'); return !v.paused && v.currentTime > 5; })()`), `${thin.tests} tests of the line`);
+      await shot('thin-plays');
+    }, `http://127.0.0.1:${thinned.address().port}`),
 
     run('at once', { version: 1, layers: { global: { 'home.play_at_once': { type: 'bool', value: true } } } }, async ({ evaluate, until, playing, focused, back, is }) => {
       // (Next up, which starts at the beginning: the places saved in Continue
@@ -1017,15 +1247,25 @@ try {
           is(`${from}: never black`, seen.slice(at).every((f) => f.picture && f.picture.ready && f.picture.shown > 0.3) , `${seen.slice(at).filter((f) => !f.picture || !f.picture.ready || f.picture.shown <= 0.3).length} of ${seen.length - at} frames`);
           is(`${from}: the name carries on`, first.name && near(first.name.box, before.name.box, 30), `${round(before.name.box)} to ${first.name && round(first.name.box)}`);
           is(`${from}: the player is there in the end`, seen[seen.length - 1].player && !(await evaluate(`!!document.querySelector('.lm-scene-over')`)), 'nothing left on top');
-          const end = seen[seen.length - 1], mid = end.name.box[0] + end.name.box[2] / 2;
-          is(`${from}: and ends in the middle`, Math.abs(mid - 960) < 3 && end.name.box[1] > 200 && end.name.box[1] + end.name.box[3] < 500, round(end.name.box));
+          const end = seen[seen.length - 1];
+          is(`${from}: and ends in the top corner`, end.names.length === 1 && end.name.box[0] < 400 && end.name.box[1] < 120 && end.name.box[3] <= 100, round(end.name.box));
+          const way = seen.slice(at).map((f) => f.name.box), leap = Math.max(...steps(way));
+          // The page is 1.2 s long at most; a frame that took 100 ms may cover more.
+          is(`${from}: straight there`, way.every((b, i) => !i || (b[1] <= way[i - 1][1] + 0.6 && b[2] <= way[i - 1][2] + 0.6)) && leap < 220, `${way.length} frames, largest step ${Math.round(leap)} px`);
+          is(`${from}: never two names`, seen.slice(at).every((f) => f.names.length > 0 && f.names.every((n) => near(n.box, f.names[0].box, 1))), `${seen.slice(at).filter((f) => !f.names.length || !f.names.every((n) => near(n.box, f.names[0].box, 1))).length} frames`);
           is(`${from}: dimmed`, Math.abs(end.picture.shown - 0.38) < 0.01, `${end.picture.shown}`);
           const jump = Math.max(...steps(dark.map((f) => f.picture.box)));
           is(`${from}: the picture glides`, jump < 40, `largest step ${Math.round(jump)} px`);
         };
-        await evaluate(`HTMLMediaElement.prototype.play = function () { return new Promise(function () {}); }`);
+        await evaluate(`(function () { var play = HTMLMediaElement.prototype.play;
+          HTMLMediaElement.prototype.play = function () { var v = this; return new Promise(function (done) { window.__roll = function () { done(play.call(v)); }; }); }; })()`);
         await lights('page');
         await shot(`scene-lights-${motion}`);
+        // The film starts: the controls' own name takes over on the spot.
+        const roll = await watch(1300, () => evaluate(`(window.__roll(), 1)`)), own = roll.filter((f) => f.names.some((n) => n.own));
+        const at0 = roll[0].names[0].box, lone = roll.filter((f) => f.names.length !== 1 || f.names[0].shown < 0.99 || !near(f.names[0].box, at0, 1));
+        is('the name stays put as the film starts', lone.length === 0 && own.length > 10 && roll[roll.length - 1].names[0].own, `${lone.length} of ${roll.length} frames off, ${round(at0)} to ${round(roll[roll.length - 1].names[0].box)}`);
+        await shot(`scene-rolling-${motion}`);
         await back();
         await until('the page again', `!document.querySelector('.lm-player') && !!document.querySelector('[data-focus-id="details-primary"]')`);
         is('Back shows the page at once', await evaluate(`getComputedStyle(document.querySelector('.lm-details-body')).opacity`) === '1' && !(await evaluate(`!!document.querySelector('[data-step]')`)), 'words at full strength, no entrance');
@@ -1056,7 +1296,8 @@ try {
         }
         if (!shots || still) return;
         // Slowed down, for a look at the way there.
-        await back();
+        if (await evaluate(`!!document.querySelector('.lm-player')`)) await back();
+        await evaluate(`window.__lumaraGo('/')`);
         await send('Animation.enable'); await send('Animation.setPlaybackRate', { playbackRate: 0.08 });
         await until('Home once more', `!!document.querySelector('[data-focus-id="hero-play"]')`);
         await evaluate(`document.querySelector('[data-focus-id="${await evaluate(`[].find.call(document.querySelectorAll('.lm-card[data-focus-id*="-m-"]'), function (c) { var i = c.querySelector('img'); return i && i.complete && i.naturalWidth > 0; }).getAttribute('data-focus-id')`)}"]').focus()`);

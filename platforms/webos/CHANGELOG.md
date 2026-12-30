@@ -7,6 +7,17 @@ are tagged `webos-v<version>`.
 
 ## 1.0.2 (2026-12-30)
 
+### Features
+
+- **Slow connections:** When your connection can't keep up with a video, Lumara says how fast it is and offers a Lower quality button, instead of a loading circle that never ends. The original stays the default.
+- **Player:** 4K, HDR10, Dolby Vision, Dolby Atmos and DTS:X badges sit beside the title and say what you're really getting, so a Dolby Vision film your TV shows in HDR10 says HDR10. Settings can turn them off.
+- **Player:** When a film or episode starts, its age rating (PG-13, TV-MA and so on) slides into the corner for a few seconds. Settings can turn it off.
+
+### Improvements
+
+- **Pressing Play:** The title goes straight to the top corner, where the player shows it, instead of stopping in the middle first.
+- **Requests:** An approved request says "Requested", with a film's cinema and digital release dates or a show's next episode under it. The dates need Companion plugin 1.4.0 on your server.
+
 ### Fixes
 
 - **Remote:** Play now only plays and Pause only pauses, so pressing Play twice no longer stops the film. Stop, Rewind and Fast forward work too, on remotes that have them.

@@ -39,6 +39,7 @@ const TICKS_PER_SECOND: f64 = 10_000_000.0;
 pub(crate) fn routes() -> Router<MockState> {
     Router::new()
         .route("/Items/{id}/PlaybackInfo", post(playback_info))
+        .route("/Playback/BitrateTest", get(bitrate_test))
         .route("/videos/{id}/master.m3u8", get(master))
         .route("/videos/{id}/main.m3u8", get(playlist))
         .route("/videos/{id}/part/{name}", get(part))
@@ -63,6 +64,16 @@ fn media(s: &MockState, key: &Key, kind: &'static str, body: impl IntoResponse) 
         return unauthorized();
     }
     ([(header::CONTENT_TYPE, kind)], body).into_response()
+}
+
+/// The size asked for, up to the largest Jellyfin sends.
+#[derive(serde::Deserialize)]
+struct TestSize {
+    size: usize,
+}
+
+async fn bitrate_test(axum::extract::Query(q): axum::extract::Query<TestSize>) -> Vec<u8> {
+    vec![b'x'; q.size.min(100_000_000)]
 }
 
 async fn playback_info(

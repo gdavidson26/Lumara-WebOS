@@ -108,6 +108,8 @@ const PLAYBACK: &[Group] = &[
             "playback.seek_back",
             "playback.resume_rewind",
             "playback.controls_hide",
+            "playback.rating_at_start",
+            "playback.format_badges",
             "playback.pause_screen",
         ],
     },

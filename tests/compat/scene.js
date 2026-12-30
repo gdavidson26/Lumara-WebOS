@@ -16,6 +16,17 @@
     if (!e) return null;
     return { box: whole && e.tagName === 'IMG' ? drawn(e) : box(e), shown: shown(e), ready: e.tagName !== 'IMG' || (e.complete && e.naturalWidth > 0), text: e.textContent };
   }
+  // Every name of the film that can be seen, for "never two". What lies under
+  // the layer on top can't be, until that starts to fade.
+  function names() {
+    var top = document.querySelector('.lm-scene-over'), covered = top && parseFloat(getComputedStyle(top).opacity) > 0.99, out = [];
+    [].forEach.call(document.querySelectorAll('.lm-lights-name, .lm-player-logo, .lm-player-title h1'), function (e) {
+      var o = shown(e);
+      if (o < 0.02 || getComputedStyle(e).visibility === 'hidden' || (covered && !top.contains(e))) return;
+      out.push({ box: e.tagName === 'IMG' ? drawn(e) : box(e), shown: o, own: !e.classList.contains('lm-lights-name') });
+    });
+    return out;
+  }
   window.watchScene = function (ms) {
     var out = [], start = performance.now();
     return new Promise(function (done) {
@@ -30,7 +41,7 @@
           // On top while it moves; the player's own once that fades away.
           over: !!over, picture: (over && look('.lm-scene-over .lm-opening-back', true)) || look('.lm-lights .lm-opening-back', true) || look('.lm-details-banner img', true) || look('.lm-hero-layer[data-state="active"] img', true),
           name: (over && look('.lm-scene-over .lm-lights-name', true)) || look('.lm-lights .lm-lights-name', true) || look('.lm-details-body .lm-logo, .lm-details-body h1.lm-spotlight-title', true) || look('.lm-hero-text[data-state="active"] .lm-logo', true),
-          player: !!document.querySelector('.lm-player'), loading: !!line && shown(line) > 0.05,
+          names: names(), player: !!document.querySelector('.lm-player'), loading: !!line && shown(line) > 0.05,
           sideways: document.documentElement.scrollWidth > window.innerWidth,
         });
         if (performance.now() - start < ms) requestAnimationFrame(frame); else done(out);

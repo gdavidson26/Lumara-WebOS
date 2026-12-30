@@ -509,20 +509,15 @@ pub fn quality_label(width: u32, height: u32) -> Option<&'static str> {
     }
 }
 
-/// "Dolby Vision", "HDR10" or "HLG" from an item's video stream, if known.
+/// "Dolby Vision", "HDR10+", "HDR10" or "HLG" from an item's video stream, if known.
 pub fn range_label(item: &MediaItem) -> Option<&'static str> {
     use lumara_core::playback::{StreamKind, VideoRange};
-    match item
-        .streams
+    item.streams
         .iter()
-        .find(|s| s.kind == StreamKind::Video)?
-        .range
-    {
-        VideoRange::DolbyVision | VideoRange::DolbyVisionOnly => Some("Dolby Vision"),
-        VideoRange::Hdr10 => Some("HDR10"),
-        VideoRange::Hlg => Some("HLG"),
-        VideoRange::Sdr => None,
-    }
+        .find(|s| s.kind == StreamKind::Video)
+        .map(|s| s.range)
+        .filter(|r| *r != VideoRange::Sdr)
+        .map(VideoRange::name)
 }
 
 /// Short audio tag for a poster: Atmos, DTS:X or TrueHD when the main track

@@ -78,7 +78,7 @@ pub enum MediaStatus {
     Unknown,
     /// Requested, waiting for approval.
     Pending,
-    /// Approved and on its way.
+    /// Approved: the download apps are looking for it or fetching it.
     Processing,
     /// Some seasons are in the library.
     Partial,
@@ -309,6 +309,35 @@ pub enum RequestStatus {
     Completed,
 }
 
+/// Which release a [`ReleaseDate`] is about.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReleaseKind {
+    /// In cinemas.
+    Cinema,
+    /// To buy, rent or stream: the copy a film request waits for.
+    Digital,
+    /// On disc, when no digital date is known.
+    Disc,
+    /// The next episode.
+    Episode,
+    /// Not said which. Also what a newer plugin may add.
+    #[default]
+    #[serde(other)]
+    Release,
+}
+
+/// When a requested title comes out, from Radarr, Sonarr or Seerr.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct ReleaseDate {
+    /// "yyyy-MM-dd", or ISO 8601 UTC when the time is known (episodes).
+    pub date: String,
+    /// Which release.
+    #[serde(default)]
+    pub kind: ReleaseKind,
+}
+
 /// A Seerr request.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "PascalCase")]
@@ -366,6 +395,10 @@ pub struct RequestInfo {
     /// Estimated completion (ISO 8601 UTC).
     #[serde(default)]
     pub eta: Option<String>,
+    /// When it comes out, while it isn't in the library: a film's cinema and
+    /// digital dates, or the next episode (plugin 1.3.0 and older don't say).
+    #[serde(default)]
+    pub releases: Vec<ReleaseDate>,
 }
 
 /// A page of requests.
@@ -908,6 +941,25 @@ mod tests {
         assert_eq!(d.item.status, MediaStatus::Partial);
         assert!(d.item.in_library());
         assert_eq!(d.requestable_seasons(), vec![3]);
+    }
+
+    #[test]
+    fn a_request_may_come_with_its_release_dates() {
+        let r: RequestInfo = serde_json::from_str(
+            r#"{"Id":1,"Status":"approved","Releases":[{"Date":"2026-12-04","Kind":"cinema"},{"Date":"2027-02-09","Kind":"digital"}]}"#,
+        )
+        .unwrap();
+        let kinds: Vec<_> = r.releases.iter().map(|d| d.kind).collect();
+        assert_eq!(kinds, [ReleaseKind::Cinema, ReleaseKind::Digital]);
+        assert_eq!(r.releases[1].date, "2027-02-09");
+        // An older plugin, one that knows no date, and a kind from a newer one.
+        for none in [r#"{"Id":1}"#, r#"{"Id":1,"Releases":[]}"#] {
+            let r: RequestInfo = serde_json::from_str(none).unwrap();
+            assert!(r.releases.is_empty());
+        }
+        let r: ReleaseDate =
+            serde_json::from_str(r#"{"Date":"2027-02-09","Kind":"hologram"}"#).unwrap();
+        assert_eq!(r.kind, ReleaseKind::Release);
     }
 
     #[test]

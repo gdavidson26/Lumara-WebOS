@@ -152,6 +152,17 @@ fn RequestRow(request: RequestInfo) -> Element {
     };
     let what = describe(&r);
     let status = request_status(&r);
+    let releases: Vec<String> = r
+        .releases
+        .iter()
+        .filter_map(crate::requests::release_text)
+        .collect();
+    let spoken = [&r.title, &what, &status]
+        .into_iter()
+        .chain(&releases)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(". ");
     let when = crate::time::local_when(&r.created);
     let who = if r.mine {
         t("requests.by_you").to_string()
@@ -162,7 +173,7 @@ fn RequestRow(request: RequestInfo) -> Element {
     rsx! {
         li { class: "lm-req-row",
             Focusable { id: format!("req-{id}"), group: "req-list".to_string(), class: "lm-req-main",
-                label: format!("{}. {what}. {status}", r.title),
+                label: spoken,
                 onactivate: move |_| {
                     match &item {
                         Some(i) => { nav.push(Route::Details { id: i.clone() }); }
@@ -178,7 +189,10 @@ fn RequestRow(request: RequestInfo) -> Element {
                         div { class: "lm-progress lm-progress-inline", div { class: "lm-progress-fill", style: "width: {p * 100.0:.1}%;" } }
                     }
                 }
-                span { class: "lm-status-pill", "data-status": "{status_key(&r)}", "{status}" }
+                div { class: "lm-req-side",
+                    span { class: "lm-status-pill", "data-status": "{status_key(&r)}", "{status}" }
+                    for text in releases { span { class: "lm-req-release", "{text}" } }
+                }
             }
             if r.can_approve || r.can_cancel {
                 div { class: "lm-req-actions",

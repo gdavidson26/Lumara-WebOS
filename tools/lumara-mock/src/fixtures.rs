@@ -270,7 +270,8 @@ pub fn all() -> Vec<Fixture> {
             genres: vec!["Animation"],
             runtime_minutes: Some(minutes),
             rating: None,
-            official_rating: Some("G"),
+            // Real servers often know the rating of the show only.
+            official_rating: (i != 1).then_some("G"),
             series_id: Some("s-cam".into()),
             season_id: Some("se-cam-1".into()),
             index: Some(i as u32 + 1),

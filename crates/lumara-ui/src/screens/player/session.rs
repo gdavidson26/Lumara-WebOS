@@ -195,6 +195,9 @@ pub struct Tracks {
     /// The stream failed too and the viewer asked for a converted one:
     /// no remux either, the server converts video and audio.
     pub convert: bool,
+    /// The connection is slow and the viewer asked for a lower quality: the
+    /// most the stream may use, in bits per second. Also converted.
+    pub limit: Option<u64>,
 }
 
 /// Everything the player needs once playback can start.
@@ -357,6 +360,12 @@ pub async fn prepare(
     // Live TV: HLS with TS segments (see `live_tv_profile`), always from
     // "now", and no "next" to offer.
     let live = item.kind == ItemKind::Channel;
+    // A quality lowered in the player is a cap like the one in Settings.
+    let prefs = &PlaybackPrefs {
+        max_bitrate: super::slow::capped(prefs.max_bitrate, tracks.limit),
+        ..prefs.clone()
+    };
+    let convert = tracks.convert || tracks.limit.is_some();
     let mut profile = build_profile(caps, prefs, RENDERERS);
     if live {
         profile = lumara_playback::live_tv_profile(profile);
@@ -371,8 +380,8 @@ pub async fn prepare(
         subtitles_off: tracks.subtitle == Some(None),
         // The version the viewer picked on the title's page, if any.
         media_source_id: version.clone(),
-        allow_direct_play: !tracks.skip_direct_play && !tracks.convert,
-        allow_stream_copy: !tracks.convert,
+        allow_direct_play: !tracks.skip_direct_play && !convert,
+        allow_stream_copy: !convert,
         allow_video_transcode: !prefs.never_transcode_video,
         allow_audio_transcode: true,
     };
@@ -554,6 +563,7 @@ mod tests {
             frame_rate: None,
             profile: None,
             range: lumara_core::playback::VideoRange::Sdr,
+            dolby: None,
             is_default: index == 1,
             is_forced: false,
             is_external: false,

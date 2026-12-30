@@ -22,6 +22,7 @@
 use serde::{Deserialize, Serialize};
 
 pub mod admin;
+pub mod age_rating;
 pub mod companion;
 pub mod error;
 pub mod health;

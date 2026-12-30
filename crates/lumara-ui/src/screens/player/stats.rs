@@ -11,7 +11,6 @@ use lumara_platform::player::PlayerStats;
 use lumara_playback::Rung;
 use lumara_playback::delivery::{self, Delivery};
 
-use super::controls::range_label;
 use super::ctl::Ctl;
 use super::rung_key;
 use super::session::Prepared;
@@ -122,7 +121,7 @@ pub fn Tracks(prepared: Prepared, brief: bool) -> Element {
             if let Some(b) = v.bit_depth {
                 name.push_str(&format!(" · {b}-bit"));
             }
-            name.push_str(&format!(" · {}", range_label(v.range)));
+            name.push_str(&format!(" · {}", v.range.name()));
         }
         name
     });

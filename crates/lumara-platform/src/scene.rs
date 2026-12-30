@@ -41,7 +41,7 @@ pub fn arrived() {
 }
 
 /// Dims the picture described by `lit` (JSON of `lumara_ui::scene::Lit`) and
-/// moves its name to the middle, on top of everything.
+/// moves its name to the player's top corner, on top of everything.
 pub fn lights(lit: &str) {
     #[cfg(target_arch = "wasm32")]
     web::lm_lights(lit);
@@ -64,12 +64,20 @@ pub fn clear() {
 /// Where the picture and the name of a title are drawn right now, as JSON, or
 /// `None` when they aren't on screen or animations are off. The title is
 /// recognized by `data-scene`, which holds one of `ids`.
-pub fn measure(ids: &[&str]) -> Option<String> {
+///
+/// Also measures where the player will draw the name: the logo when `logo`
+/// says it has one, else `title`, above the line `under` it.
+pub fn measure(ids: &[&str], logo: bool, title: &str, under: &str) -> Option<String> {
     #[cfg(target_arch = "wasm32")]
-    return web::lm_scene(ids.iter().map(|i| i.to_string()).collect());
+    return web::lm_scene(
+        ids.iter().map(|i| i.to_string()).collect(),
+        logo,
+        title,
+        under,
+    );
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let _ = ids;
+        let _ = (ids, logo, title, under);
         None
     }
 }
@@ -185,9 +193,14 @@ export function lm_lights(json) {
   };
   add('img', 'lm-opening-back', lit.place, lit.picture).setAttribute('data-grows', String(lit.grows));
   add('div', 'lm-lights-shade', lit.foot);
-  if (lit.name && lit.name[0].Logo) add('img', 'lm-lights-name', lit.name[1], lit.name[0].Logo);
-  // As text: it comes from the server.
-  if (lit.name && lit.name[0].Text) add('div', 'lm-lights-name lm-spotlight-title', lit.name[1]).textContent = lit.name[0].Text;
+  const write = (name, to, words) => {
+    if (!name) return;
+    if (name[0].Logo) add('img', to, name[1], name[0].Logo);
+    // As text: it comes from the server.
+    else add('div', to + ' ' + words, name[1]).textContent = name[0].Text;
+  };
+  write(lit.name, 'lm-lights-name', 'lm-lights-words');
+  write(lit.stays, 'lm-lights-left', 'lm-spotlight-title');
   document.body.appendChild(box);
   // A player that never comes may not leave the screen covered.
   lights = { box, since: performance.now(), leaving: false, timer: setTimeout(lights_leave, 3000) };
@@ -201,7 +214,44 @@ function place(img) {
   return { src: img.currentSrc || img.src, size: [img.naturalWidth, img.naturalHeight],
     space: rect(img.getBoundingClientRect()), at: [at[0], at.length > 1 ? at[1] : 0.5], cover: css.objectFit === 'cover' };
 }
-export function lm_scene(ids) {
+// The box around the words of `e`, and whether they take more than one line.
+function ink(e) {
+  const range = document.createRange();
+  range.selectNodeContents(e);
+  const lines = new Set([].map.call(range.getClientRects(), (r) => Math.round(r.top)));
+  return { box: rect(range.getBoundingClientRect()), wraps: lines.size > 1 };
+}
+// Where the player will draw the name: its own top bar, laid out unseen for a
+// moment. Working it out from the styles instead would go wrong the day one of
+// them changes, and the name would jump when the player's own takes over.
+function seat(logo, title, under) {
+  const make = (tag, name, into, text) => {
+    const e = document.createElement(tag);
+    e.className = name;
+    if (text) e.textContent = text;
+    into.appendChild(e);
+    return e;
+  };
+  const player = make('div', 'lm-player', document.querySelector('.lm-app') || document.body);
+  player.style.visibility = 'hidden';
+  const top = make('div', 'lm-player-top', player);
+  make('div', 'lm-icon-button', top);
+  const block = make('div', 'lm-player-title', top);
+  const e = logo ? make('div', 'lm-player-logo', block) : make('h1', '', block, title);
+  if (logo) {
+    // As large as the picture gets: its own size, or what the player allows.
+    const css = getComputedStyle(e), w = logo.naturalWidth, h = logo.naturalHeight;
+    const by = Math.min(1, parseFloat(css.maxWidth) / w || 1, parseFloat(css.maxHeight) / h || 1);
+    e.style.width = w * by + 'px';
+    e.style.height = h * by + 'px';
+  }
+  if (under) make('p', '', block, under);
+  const box = rect(e.getBoundingClientRect()), words = logo ? { box, wraps: false } : ink(e);
+  const out = { space: box, ink: words.box, wraps: words.wraps, color: getComputedStyle(e).color };
+  player.remove();
+  return out;
+}
+export function lm_scene(ids, has_logo, name, under) {
   if (still()) return undefined;
   const scene = [].find.call(document.querySelectorAll('[data-scene]'), (e) => ids.includes(e.getAttribute('data-scene')));
   const img = scene && scene.querySelector('img');
@@ -209,18 +259,20 @@ export function lm_scene(ids) {
   // Scrolled away for the most part: there's nothing to carry on from.
   const r = img.getBoundingClientRect(), h = window.innerHeight;
   if (Math.min(r.bottom, h) - Math.max(r.top, 0) < h * 0.4) return undefined;
-  const out = { view: [window.innerWidth, h], picture: place(img), logo: null, title: null };
+  const out = { view: [window.innerWidth, h], picture: place(img), logo: null, title: null, seat: null };
   const words = scene.closest('.lm-details, .lm-spotlight');
   const text = words && (words.querySelector('.lm-details-body') || words.querySelector('.lm-hero-text[data-state="active"]'));
   const logo = text && text.querySelector('.lm-logo'), title = text && text.querySelector('.lm-spotlight-title');
   if (loaded(logo) && inView(logo.getBoundingClientRect())) {
     out.logo = place(logo);
+    if (has_logo) out.seat = seat(logo, name, under);
   } else if (!logo && title) {
     // As wide as its words, not as the column they stand in.
-    const range = document.createRange();
-    range.selectNodeContents(title);
-    const box = range.getBoundingClientRect();
-    if (inView(box)) out.title = { text: title.textContent, space: rect(box) };
+    const words = ink(title), [x, y, w, tall] = words.box;
+    if (inView({ left: x, top: y, width: w, height: tall, right: x + w, bottom: y + tall })) {
+      out.title = { text: title.textContent, space: words.box, wraps: words.wraps };
+      if (!has_logo && title.textContent === name) out.seat = seat(null, name, under);
+    }
   }
   return JSON.stringify(out);
 }
@@ -231,6 +283,6 @@ export function lm_scene(ids) {
         pub fn lm_step_clear();
         pub fn lm_lights(lit: &str);
         pub fn lm_lights_ready();
-        pub fn lm_scene(ids: Vec<String>) -> Option<String>;
+        pub fn lm_scene(ids: Vec<String>, logo: bool, title: &str, under: &str) -> Option<String>;
     }
 }

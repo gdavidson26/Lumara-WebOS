@@ -4,7 +4,9 @@
 //! report a problem. Library titles link to their library page.
 
 use dioxus::prelude::*;
-use lumara_core::requests::{DiscoverPage, RequestInfo, RequestStatus, TitleDetails};
+use lumara_core::requests::{
+    DiscoverPage, MediaStatus, ReleaseDate, ReleaseKind, RequestInfo, RequestStatus, TitleDetails,
+};
 use lumara_integrations::RequestAction;
 
 use crate::app::{FocusWhenReady, Route};
@@ -87,6 +89,7 @@ fn TitleScreen(media: String, tmdb: u64) -> Element {
     let features = requests.features.read().clone();
     let meta = meta_line(&d);
     let status = status_text(&d);
+    let releases = release_lines(&d);
     let in_library = d.item.item_id.clone();
     let watching = requests.watching(&d.item.media_type, d.item.tmdb_id);
     let watch_target = WatchTarget::Title {
@@ -183,6 +186,7 @@ fn TitleScreen(media: String, tmdb: u64) -> Element {
                 h1 { class: "lm-spotlight-title", "{d.item.title}" }
                 p { class: "lm-meta", "{meta}" }
                 if let Some(s) = status.clone() { p { class: "lm-request-status", role: "status", "{s}" } }
+                for s in releases { p { class: "lm-request-release", "{s}" } }
                 if let Some(p) = d.progress {
                     div { class: "lm-progress lm-progress-inline", div { class: "lm-progress-fill", style: "width: {p * 100.0:.1}%;" } }
                 }
@@ -270,6 +274,31 @@ fn meta_line(d: &TitleDetails) -> String {
         );
     }
     parts.join(" \u{00b7} ")
+}
+
+/// When a title someone asked for comes out.
+fn release_lines(d: &TitleDetails) -> Vec<String> {
+    let Some(request) = d
+        .requests
+        .iter()
+        .find(|r| matches!(r.status, RequestStatus::Pending | RequestStatus::Approved))
+        .filter(|_| d.item.status != MediaStatus::Available)
+    else {
+        return Vec::new();
+    };
+    // An older plugin says nothing with the request; the title has its own date.
+    let own = d.date.clone().map(|date| ReleaseDate {
+        date,
+        kind: ReleaseKind::Release,
+    });
+    let known = match request.releases.as_slice() {
+        [] => own.as_slice(),
+        some => some,
+    };
+    known
+        .iter()
+        .filter_map(crate::requests::release_text)
+        .collect()
 }
 
 /// Where the title stands for this household, in one line.

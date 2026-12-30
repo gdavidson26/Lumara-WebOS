@@ -159,6 +159,9 @@ pub(crate) fn correct(caps: &mut DeviceCapabilities, tv: WebOsTv, dolby_vision: 
     if caps.max_width >= 3840 && caps.hdr.is_empty() {
         caps.hdr = vec![VideoRange::Hdr10, VideoRange::Hlg];
     }
+    // No LG has HDR10+; they show those films in plain HDR10.
+    // https://www.whathifi.com/tv-home-cinema/televisions/lg-on-hdr10-we-dont-believe-in-that-and-i-think-we-wont-ever
+    caps.hdr.retain(|r| *r != VideoRange::Hdr10Plus);
     // "webOS seems to be able to play the fallback of Profile 7 and most
     // invalid profiles" (Jellyfin's LG app), with or without Dolby Vision.
     caps.ignores_dolby_layer = true;

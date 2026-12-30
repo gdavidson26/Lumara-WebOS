@@ -582,6 +582,10 @@ impl<T: Transport> MediaServer for JellyfinClient<T> {
         Box::pin(async move { self.stop_encoding_impl(&id).await })
     }
 
+    fn speed_test(&self, bytes: u32) -> BoxFuture<'_, CoreResult<()>> {
+        Box::pin(self.speed_test_impl(bytes))
+    }
+
     fn conversion(&self) -> BoxFuture<'_, CoreResult<Option<Conversion>>> {
         Box::pin(self.conversion_impl())
     }

@@ -512,6 +512,7 @@ mod tests {
                 frame_rate: None,
                 profile: None,
                 range: VideoRange::Sdr,
+                dolby: None,
                 is_default: false,
                 is_forced: false,
                 is_external: false,

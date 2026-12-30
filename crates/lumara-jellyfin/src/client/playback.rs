@@ -12,8 +12,9 @@
 
 use lumara_core::http::{HttpRequest, Method, Transport, join_api};
 use lumara_core::playback::{
-    Attachment, MediaSegment, MediaSource, MediaStream, PlaybackInfo, PlaybackRequest,
-    ProgressEvent, ProgressReport, SegmentKind, StreamKind, TrickplayInfo, VideoRange,
+    Attachment, DolbyVisionFile, MediaSegment, MediaSource, MediaStream, PlaybackInfo,
+    PlaybackRequest, ProgressEvent, ProgressReport, SegmentKind, StreamKind, TrickplayInfo,
+    VideoRange,
 };
 use lumara_core::{CoreError, CoreResult};
 use url::Url;
@@ -215,6 +216,19 @@ impl<T: Transport> JellyfinClient<T> {
         Ok(())
     }
 
+    /// `GET /Playback/BitrateTest`: random bytes, made for timing the line. Any
+    /// signed-in user may ask (Jellyfin 10.9 to 12, `MediaInfoController`).
+    pub(super) async fn speed_test_impl(&self, bytes: u32) -> CoreResult<()> {
+        let req =
+            HttpRequest::get(self.url("/Playback/BitrateTest", &[("size", bytes.to_string())])?)
+                .header("Authorization", &self.auth_header(None));
+        match self.http.send(req).await?.status {
+            200..=299 => Ok(()),
+            s @ (401 | 403) => Err(self.refused(s)),
+            s => Err(CoreError::Http { status: s }),
+        }
+    }
+
     pub(super) async fn segments_impl(&self, item_id: &str) -> CoreResult<Vec<MediaSegment>> {
         let r: MediaSegmentsResult = match self.get(&format!("/MediaSegments/{item_id}"), &[]).await
         {
@@ -314,14 +328,27 @@ pub(crate) fn stream(d: &MediaStreamDto) -> MediaStream {
         "Subtitle" => StreamKind::Subtitle,
         _ => StreamKind::Other,
     };
-    let range = match d.video_range_type.as_deref().unwrap_or("SDR") {
-        "HDR10" | "HDR10Plus" => VideoRange::Hdr10,
+    let range_type = d.video_range_type.as_deref().unwrap_or("SDR");
+    let range = match range_type {
+        "HDR10" => VideoRange::Hdr10,
+        "HDR10Plus" => VideoRange::Hdr10Plus,
         "HLG" => VideoRange::Hlg,
         // Every other name says what else is in the file ("DOVIWithHDR10").
         "DOVI" => VideoRange::DolbyVisionOnly,
         t if t.starts_with("DOVI") => VideoRange::DolbyVision,
         _ => VideoRange::Sdr,
     };
+    // "DOVIWithHDR10", "DOVIWithELHDR10Plus"...: "EL" is the second layer.
+    // `DOVIInvalid` has Dolby Vision data that doesn't fit its picture.
+    let dolby = range_type.strip_prefix("DOVI").map(|with| DolbyVisionFile {
+        without: match with {
+            "" | "WithSDR" => VideoRange::Sdr,
+            "WithHLG" => VideoRange::Hlg,
+            w if w.ends_with("HDR10Plus") => VideoRange::Hdr10Plus,
+            _ => VideoRange::Hdr10,
+        },
+        two_layers: with.starts_with("WithEL") || with == "Invalid",
+    });
     MediaStream {
         index: d.index.max(0) as u32,
         kind,
@@ -342,6 +369,7 @@ pub(crate) fn stream(d: &MediaStreamDto) -> MediaStream {
         frame_rate: d.real_frame_rate.filter(|f| (5.0..=240.0).contains(f)),
         profile: d.profile.clone(),
         range,
+        dolby,
         is_default: d.is_default,
         is_forced: d.is_forced,
         is_external: d.is_external,
@@ -445,6 +473,37 @@ mod tests {
         assert!(!u.as_str().contains("t0k"));
         let u = absolute(&base, "/Videos/1/1/Subtitles/3/0/Stream.vtt", "t0k").unwrap();
         assert!(u.as_str().ends_with("Stream.vtt?ApiKey=t0k"));
+    }
+
+    /// Jellyfin's `VideoRangeType` names (10.11 and 12).
+    #[test]
+    fn dynamic_ranges_by_name() {
+        use VideoRange::*;
+        let read = |name: &str| {
+            let d = serde_json::from_value(serde_json::json!({
+                "Index": 0, "Type": "Video", "VideoRangeType": name
+            }))
+            .unwrap();
+            let s = stream(&d);
+            (s.range, s.dolby.map(|d| (d.without, d.two_layers)))
+        };
+        for (name, range, dolby) in [
+            ("SDR", Sdr, None),
+            ("Unknown", Sdr, None),
+            ("HDR10", Hdr10, None),
+            ("HDR10Plus", Hdr10Plus, None),
+            ("HLG", Hlg, None),
+            ("DOVI", DolbyVisionOnly, Some((Sdr, false))),
+            ("DOVIWithSDR", DolbyVision, Some((Sdr, false))),
+            ("DOVIWithHLG", DolbyVision, Some((Hlg, false))),
+            ("DOVIWithHDR10", DolbyVision, Some((Hdr10, false))),
+            ("DOVIWithHDR10Plus", DolbyVision, Some((Hdr10Plus, false))),
+            ("DOVIWithEL", DolbyVision, Some((Hdr10, true))),
+            ("DOVIWithELHDR10Plus", DolbyVision, Some((Hdr10Plus, true))),
+            ("DOVIInvalid", DolbyVision, Some((Hdr10, true))),
+        ] {
+            assert_eq!(read(name), (range, dolby), "{name}");
+        }
     }
 
     #[test]

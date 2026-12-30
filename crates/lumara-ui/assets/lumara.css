@@ -1180,15 +1180,10 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) bright
 }
 .lm-opening-art[data-seen="true"] { opacity: 1; }
 .lm-opening-back { width: 100%; height: 100%; object-fit: cover; opacity: 0.38; }
-.lm-opening-logo {
-  position: absolute; left: 50%; bottom: calc(50% + 3.5rem);
-  max-width: 22rem; max-height: 8rem; object-fit: contain;
-  transform: translateX(-50%);
-}
 [data-motion="off"] .lm-opening-art { transition: none; }
 /* Lights down: the page Play was pressed on stays, dims like a cinema, and its
-   name moves to the middle. `--lm-from` (scene.rs) is where the page had each,
-   so nothing jumps. The movement is on top of all screens
+   name moves up to where the player's controls have it. `--lm-from` (scene.rs)
+   is where the page had each, so nothing jumps. The movement is on top of all screens
    (`lumara_platform::scene`); the player under it starts where it ends. */
 .lm-scene-over {
   position: fixed; z-index: 90; top: 0; right: 0; bottom: 0; left: 0;
@@ -1204,7 +1199,12 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) bright
   -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 58%, transparent 100%);
   mask-image: linear-gradient(180deg, #000 0%, #000 58%, transparent 100%);
 }
-.lm-lights-name { position: absolute; margin: 0; object-fit: contain; }
+.lm-lights-name, .lm-lights-left { position: absolute; margin: 0; object-fit: contain; }
+.lm-lights-name { transform-origin: 0 0; }
+/* The same as the title in the controls. */
+.lm-lights-words { font-size: var(--lm-t-title); font-weight: 650; white-space: nowrap; }
+/* A name the player shows another way goes out with the lights. */
+.lm-scene-over .lm-lights-left { opacity: 0; animation: lm-lights-shade 200ms linear; }
 .lm-scene-over .lm-lights-name { animation: lm-lights-name 450ms var(--lm-ease-move) both; will-change: transform; }
 /* The page's own shades, on their way out: without them its dark side would
    light up first. The lower part stands for the page under the banner. */
@@ -1229,6 +1229,13 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) bright
 }
 /* The name settles first; most films need a few seconds more. */
 .lm-player-opening[data-lit="true"] ~ .lm-player-status .lm-spinner { animation: lm-spin 0.9s linear infinite, lm-fade-in 200ms linear 450ms both; }
+/* One name at a time: the controls' own waits until this one goes, in the same
+   frame when the controls are on screen, else it fades with the cover. Their
+   shade waits too, or it would lie over the name and lift when they swap. */
+.lm-player-opening[data-named="true"][data-on="true"] ~ .lm-player-chrome .lm-player-logo,
+.lm-player-opening[data-named="true"][data-on="true"] ~ .lm-player-chrome h1 { visibility: hidden; }
+.lm-player:not([data-controls="hidden"]) .lm-player-opening[data-named="true"]:not([data-on="true"]) .lm-lights-name { visibility: hidden; }
+.lm-player-opening[data-named="true"][data-on="true"] ~ .lm-player-chrome::before { opacity: 0; }
 @keyframes lm-lights-picture { from { opacity: 1; transform: var(--lm-from); } }
 @keyframes lm-lights-name { from { transform: var(--lm-from); } }
 @keyframes lm-lights-shade { from { opacity: 1; } to { opacity: 0; } }
@@ -1250,14 +1257,30 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) bright
 .lm-player-chrome::before, .lm-player-chrome::after {
   content: ""; position: absolute; left: 0; right: 0; pointer-events: none;
 }
-.lm-player-chrome::before { top: 0; height: 7rem; background: linear-gradient(rgba(0,0,0,0.42), transparent); }
+.lm-player-chrome::before { transition: opacity var(--lm-d-med) var(--lm-ease-move); top: 0; height: 7rem; background: linear-gradient(rgba(0,0,0,0.42), transparent); }
 .lm-player-chrome::after { bottom: 0; height: 9.5rem; background: linear-gradient(transparent, rgba(0,0,0,0.5)); }
 
 .lm-player-top {
   position: absolute; top: var(--lm-safe-y); left: var(--lm-safe-x); right: var(--lm-safe-x);
   display: flex; align-items: center; z-index: 1;
 }
-.lm-player-title { margin-left: var(--lm-s4); min-width: 0; }
+.lm-player-title { flex: 1 1 auto; margin-left: var(--lm-s4); min-width: 0; }
+.lm-player-name { display: flex; align-items: center; }
+.lm-player-name > .lm-player-logo { flex: none; }
+/* One line high: a badge without room beside the title goes to a second line,
+   which isn't shown. The empty first piece lets even the first one do that. */
+.lm-player-formats {
+  flex: 1 1 0; min-width: 0; height: 1.6rem; overflow: hidden;
+  display: flex; flex-wrap: wrap; margin-left: var(--lm-s4);
+  font-size: var(--lm-t-small); animation: lm-fade-in var(--lm-d-med) linear both;
+}
+.lm-player-formats::before { content: ""; width: 0; height: 100%; }
+.lm-player-format {
+  display: flex; align-items: center; box-sizing: border-box; height: 100%;
+  margin-right: var(--lm-s2); padding: 0 0.6em;
+  border: 1px solid rgba(255, 255, 255, 0.42); border-radius: var(--lm-r-s);
+  color: #f4f2ee; font-weight: 600; white-space: nowrap;
+}
 .lm-player-title h1 { margin: 0; font-size: var(--lm-t-title); font-weight: 650; }
 .lm-player-title p { margin: var(--lm-s1) 0 0; color: var(--lm-text-2); font-size: var(--lm-t-body); }
 .lm-player-logo { display: block; max-height: 3.5rem; max-width: 18rem; object-fit: contain; object-position: left center; }
@@ -1408,6 +1431,34 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) bright
 .lm-info-how { display: block; margin-top: 0.125rem; color: var(--lm-text-2); font-size: var(--lm-t-small); }
 .lm-info-how[data-converted="true"] { color: var(--lm-accent); }
 /* The live numbers, kept on the picture. */
+/* The age rating at the start (player/rating.rs). The line grows down, the
+   rating slides out from behind it, and at 4.6 seconds both go back. The line
+   is moved as well as scaled so its other end stays put. */
+.lm-rating {
+  position: absolute; top: var(--lm-safe-y); left: var(--lm-safe-x); z-index: 1;
+  display: flex; max-width: 60%; pointer-events: none;
+  color: #f4f2ee; transition: opacity 120ms linear;
+}
+[data-controls="shown"] .lm-rating { opacity: 0; }
+.lm-rating-line {
+  flex: none; width: 0.25rem; border-radius: 0.125rem; background: var(--lm-accent);
+  animation: lm-rating-grow 260ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards, lm-rating-shrink 220ms cubic-bezier(0.5, 0, 0.8, 0.3) 4780ms forwards;
+}
+.lm-rating-clip { min-width: 0; overflow: hidden; padding: 0.25rem 0.75rem 0.25rem 0.8rem; }
+.lm-rating-text {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--lm-t-title); font-weight: 650; line-height: 1.2; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7);
+  animation: lm-rating-out 420ms cubic-bezier(0.2, 0.8, 0.2, 1) 170ms backwards, lm-rating-in 260ms cubic-bezier(0.5, 0, 0.8, 0.3) 4600ms forwards;
+}
+@keyframes lm-rating-grow { from { transform: translateY(-50%) scaleY(0); } to { transform: none; } }
+@keyframes lm-rating-shrink { from { transform: none; } to { transform: translateY(50%) scaleY(0); } }
+@keyframes lm-rating-out { from { transform: translateX(-115%); } to { transform: none; } }
+@keyframes lm-rating-in { from { transform: none; } to { transform: translateX(-115%); } }
+[data-form="touch"] .lm-rating { top: var(--lm-s4); left: var(--lm-s4); }
+@media (prefers-reduced-motion: reduce) {
+  .lm-rating { animation: lm-fade-in 200ms linear both; }
+  .lm-rating-line, .lm-rating-text { animation: none; }
+}
 .lm-player-stats {
   position: absolute; top: var(--lm-safe-y); right: var(--lm-safe-x); z-index: 2;
   width: 21rem; margin: 0; padding: var(--lm-s2) var(--lm-s4);
@@ -1982,6 +2033,8 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) bright
    stream facts inline (not the floating info panel). */
 .lm-player-problem { max-width: 34rem; background: rgba(var(--lm-bg-rgb), 0.92); }
 .lm-player-problem h2 { margin: 0 0 var(--lm-s3); }
+/* Room for its three buttons beside each other. */
+.lm-player-status .lm-player-slow { max-width: 40rem; }
 .lm-player-problem-info { margin: var(--lm-s3) 0; max-height: 40vh; overflow-y: auto; }
 
 /* Branding on the sign-in screens, and round profile pictures. */
@@ -2582,6 +2635,8 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) bright
 /* No logo: the name, centered, in the theme's text color (the genre style is white over artwork). */
 .lm-company-tile .lm-genre-name { top: 50%; bottom: auto; transform: translateY(-50%); text-align: center; color: var(--lm-text); text-shadow: none; }
 .lm-request-status { margin: var(--lm-s2) 0 0; color: var(--lm-accent); font-weight: 600; font-size: var(--lm-t-body); }
+.lm-request-release { margin: var(--lm-s1) 0 0; color: var(--lm-text-2); font-size: var(--lm-t-body); }
+.lm-request-release + .lm-overview, .lm-request-release + .lm-tagline { margin-top: var(--lm-s3); }
 .lm-progress-inline { position: relative; left: auto; right: auto; bottom: auto; max-width: 24rem; margin: var(--lm-s2) 0; background: rgba(var(--lm-surface-rgb), 0.9); }
 .lm-progress-inline[data-status="warning"] .lm-progress-fill, .lm-progress-inline[data-status="failed"] .lm-progress-fill { background: var(--lm-error); }
 .lm-progress-inline[data-status="paused"] .lm-progress-fill, .lm-progress-inline[data-status="queued"] .lm-progress-fill { background: var(--lm-text-3); }
@@ -2639,8 +2694,11 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) bright
 .lm-req-warning { color: var(--lm-error); white-space: normal; }
 .lm-req-quote { margin: var(--lm-s1) 0; color: var(--lm-text-2); font-size: var(--lm-t-small); font-style: italic; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .lm-req-side { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; }
+/* When it comes out, under its status. */
+.lm-req-release { margin-top: var(--lm-s1); color: var(--lm-text-2); font-size: var(--lm-t-small); text-align: right; }
 .lm-req-source { margin-top: var(--lm-s1); color: var(--lm-text-3); font-size: var(--lm-t-small); }
-.lm-req-actions { flex: 0 0 auto; display: flex; flex-wrap: wrap; padding: var(--lm-s2) 0 var(--lm-s2) var(--lm-s2); }
+/* As wide as the longest single button, so the statuses line up. */
+.lm-req-actions { flex: 0 0 auto; min-width: 13.5rem; display: flex; flex-wrap: wrap; justify-content: flex-end; padding: var(--lm-s2) 0 var(--lm-s2) var(--lm-s2); }
 .lm-req-actions .lm-button { margin: 0 0 var(--lm-s1) var(--lm-s2); }
 .lm-tabular { font-variant-numeric: tabular-nums; }
 
@@ -2687,7 +2745,8 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) bright
   .lm-cal-cell { min-height: 3rem; }
   .lm-cal-cell-entry, .lm-cal-cell-more { font-size: 0; height: 0.4rem; width: 0.4rem; border-radius: 50%; background: var(--lm-accent); display: inline-block; margin-right: 2px; }
   .lm-req-main { flex-basis: 100%; }
-  .lm-req-actions { padding-left: 3.75rem; }
+  .lm-req-side { max-width: 8.5rem; }
+  .lm-req-actions { min-width: 0; justify-content: flex-start; padding-left: 3.75rem; }
 }
 
 .lm-comments { list-style: none; margin: 0 0 var(--lm-s4); padding: 0; }

@@ -445,8 +445,10 @@ impl DeviceCapabilities {
 
         let (max_width, max_height) =
             round_up_resolution(report.screen_width, report.screen_height);
+        // Browsers only say whether the screen is HDR, not which kinds it knows.
+        // HDR10+ counts, since some monitors do show it.
         let hdr = if report.hdr_display {
-            vec![VideoRange::Hdr10, VideoRange::Hlg]
+            vec![VideoRange::Hdr10, VideoRange::Hdr10Plus, VideoRange::Hlg]
         } else {
             Vec::new()
         };

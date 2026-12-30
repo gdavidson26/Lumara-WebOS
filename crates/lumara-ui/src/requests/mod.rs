@@ -17,7 +17,9 @@ pub mod report;
 pub mod request_dialog;
 
 use dioxus::prelude::*;
-use lumara_core::requests::{RequestFeatures, WatchlistItem, WriteResult};
+use lumara_core::requests::{
+    ReleaseDate, ReleaseKind, RequestFeatures, WatchlistItem, WriteResult,
+};
 use lumara_core::settings::{Capability, SettingValue};
 use lumara_integrations::Gateway;
 
@@ -225,6 +227,32 @@ fn set_caps(features: &RequestFeatures) {
 /// Returns the requests state from context.
 pub fn use_requests() -> Requests {
     use_context::<Requests>()
+}
+
+/// A line under a request that says when the title comes out.
+pub fn release_text(release: &ReleaseDate) -> Option<String> {
+    // An episode has an air time, so its day depends on where the viewer is; a
+    // film's release is a date everywhere (see `screens::requests::calendar`).
+    let day = if release.date.contains('T') {
+        crate::time::local_moment(&release.date)?.day
+    } else {
+        crate::time::days_of_ymd(&release.date)?
+    };
+    let key = release_key(release.kind, day < crate::time::today_days());
+    let date = crate::time::date_text(day, crate::time::DateStyle::DayMonthYear);
+    Some(crate::i18n::t(key).replace("{date}", &date))
+}
+
+fn release_key(kind: ReleaseKind, out: bool) -> &'static str {
+    match (kind, out) {
+        // These read the same before and after the day.
+        (ReleaseKind::Cinema, _) => "requests.release.cinema",
+        (ReleaseKind::Digital, _) => "requests.release.digital",
+        (ReleaseKind::Disc, _) => "requests.release.disc",
+        (_, true) => "requests.release.out",
+        (ReleaseKind::Episode, false) => "requests.release.episode",
+        (ReleaseKind::Release, false) => "requests.release.any",
+    }
 }
 
 /// A request or report status in plain words, for cards and title pages.

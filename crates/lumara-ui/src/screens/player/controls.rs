@@ -16,6 +16,7 @@ use lumara_core::track_name::TrackName;
 use lumara_playback::Reason;
 
 use super::session::{Prepared, Steps, format_time, skip_label};
+use super::slow::SlowLine;
 use super::{Ctl, Menu, rung_key, tracks_of};
 use crate::app::use_initial_focus;
 use crate::components::Button;
@@ -100,7 +101,10 @@ pub fn Chrome(prepared: Prepared, steps: Steps, onback: EventHandler<()>) -> Ele
                     IconView { icon: Icon::Back }
                 }
                 div { class: "lm-player-title",
-                    crate::media::TitleLogo { src: logo, class: "lm-player-logo", title: title.clone(), h1 { "{title}" } }
+                    div { class: "lm-player-name",
+                        crate::media::TitleLogo { src: logo, class: "lm-player-logo", title: title.clone(), h1 { "{title}" } }
+                        if !live { super::formats::Formats { prepared: prepared.clone() } }
+                    }
                     if let Some(s) = subtitle { p { "{s}" } }
                 }
             }
@@ -218,7 +222,7 @@ fn ends_line(ctl: &Ctl) -> String {
 }
 
 /// Title and second line: "Show" + "S1 · E2 · Episode", or the film title.
-fn titles(item: &MediaItem) -> (String, Option<String>) {
+pub fn titles(item: &MediaItem) -> (String, Option<String>) {
     match (&item.kind, &item.episode) {
         (ItemKind::Episode, Some(ep)) => {
             let mut parts = Vec::new();
@@ -889,16 +893,6 @@ fn container_label(c: &str) -> String {
     }
 }
 
-pub(super) fn range_label(r: lumara_core::playback::VideoRange) -> &'static str {
-    use lumara_core::playback::VideoRange;
-    match r {
-        VideoRange::Sdr => "SDR",
-        VideoRange::Hdr10 => "HDR10",
-        VideoRange::Hlg => "HLG",
-        VideoRange::DolbyVision | VideoRange::DolbyVisionOnly => "Dolby Vision",
-    }
-}
-
 #[component]
 fn ReasonList(reasons: Vec<Reason>) -> Element {
     rsx! {
@@ -1044,7 +1038,8 @@ pub fn PauseScreen(prepared: Prepared, remaining: f64) -> Element {
 
 /// The title's own artwork while it's being opened: a TV needs a few seconds
 /// before the first picture, and a black screen says nothing about what's
-/// coming. Decoration only, so screen readers skip it (the cover is hidden).
+/// coming. Its name is in the controls already. Decoration only, so screen
+/// readers skip it (the cover is hidden).
 #[component]
 pub fn OpeningArt(item: MediaItem) -> Element {
     let mut seen = use_signal(|| false);
@@ -1054,7 +1049,6 @@ pub fn OpeningArt(item: MediaItem) -> Element {
         .as_ref()
         .and_then(crate::media::full_width_url)
         .filter(|_| item.kind != ItemKind::Track);
-    let (_, _, logo) = hero_images(&item);
     let Some(back) = back else {
         return rsx! {};
     };
@@ -1063,7 +1057,6 @@ pub fn OpeningArt(item: MediaItem) -> Element {
             img { class: "lm-opening-back", src: "{back}", alt: "", decoding: "async", draggable: "false",
                 onload: move |_| seen.set(true),
             }
-            crate::media::TitleLogo { src: logo, class: "lm-opening-logo", title: String::new() }
         }
     }
 }
@@ -1071,6 +1064,10 @@ pub fn OpeningArt(item: MediaItem) -> Element {
 /// The page's own picture and name with the lights down, while the film opens:
 /// the screen never goes black in between. Decoration, like
 /// [`OpeningArt`], which stands in when the page wasn't on screen.
+///
+/// The name is drawn exactly where the controls have theirs, which stays hidden
+/// as long as this one shows (`data-named` in the stylesheet): there's never a
+/// second one, and nothing moves when the controls take over.
 #[component]
 pub fn LightsDown(lit: crate::scene::Lit) -> Element {
     use crate::scene::Name;
@@ -1086,7 +1083,7 @@ pub fn LightsDown(lit: crate::scene::Lit) -> Element {
                     img { class: "lm-lights-name", style: "{place}", src: "{src}", alt: "", decoding: "sync", draggable: "false" }
                 },
                 Some((Name::Text(text), place)) => rsx! {
-                    div { class: "lm-lights-name lm-spotlight-title", style: "{place}", "{text}" }
+                    div { class: "lm-lights-name lm-lights-words", style: "{place}", "{text}" }
                 },
                 None => rsx! {},
             }
@@ -1139,6 +1136,55 @@ pub fn ServerLost(onback: EventHandler<()>) -> Element {
                 div { class: "lm-form-actions",
                     Button { id: "player-problem-retry", label: t("fault.try_now").to_string(), primary: true,
                         onactivate: move |_| health.try_now() }
+                    Button { id: "player-problem-back", label: t("player.back").to_string(), onactivate: move |_| onback.call(()) }
+                }
+            }
+        }
+    }
+}
+
+/// The connection can't keep up: how fast it is, what the video needs, and a
+/// lower quality to press. Never lowered without asking.
+#[component]
+pub fn TooSlow(
+    line: SlowLine,
+    /// "Never convert video" is on, and a lower quality is a conversion.
+    never_convert: bool,
+    onlower: EventHandler<u64>,
+    onwait: EventHandler<()>,
+    onback: EventHandler<()>,
+) -> Element {
+    let lower = line.lower.filter(|_| !never_convert);
+    use_initial_focus(if lower.is_some() {
+        "player-slow-lower"
+    } else {
+        "player-slow-wait"
+    });
+    // The number and its unit stay on one line.
+    let rate = |bits| super::stats::bitrate_label(bits).replace(' ', "\u{a0}");
+    let facts = match line.needed {
+        Some(n) => t("player.slow_facts").replace("{needed}", &rate(n)),
+        None => t("player.slow_measured").to_string(),
+    }
+    .replace("{measured}", &rate(line.measured));
+    let more = match lower {
+        Some(l) => t("player.slow_offer").replace("{rate}", &rate(l)),
+        None if never_convert => t("player.slow_never").to_string(),
+        None => t("player.slow_lowest").to_string(),
+    };
+    rsx! {
+        div { class: "lm-player-status",
+            div { class: "lm-form lm-glass lm-player-problem lm-player-slow", role: "alert",
+                h2 { "{t(\"player.slow\")}" }
+                p { "{facts}" }
+                p { class: "lm-hint", "{more}" }
+                div { class: "lm-form-actions",
+                    if let Some(l) = lower {
+                        Button { id: "player-slow-lower", label: t("player.slow_lower").to_string(), primary: true,
+                            onactivate: move |_| onlower.call(l) }
+                    }
+                    Button { id: "player-slow-wait", label: t("player.slow_wait").to_string(), primary: lower.is_none(),
+                        onactivate: move |_| onwait.call(()) }
                     Button { id: "player-problem-back", label: t("player.back").to_string(), onactivate: move |_| onback.call(()) }
                 }
             }

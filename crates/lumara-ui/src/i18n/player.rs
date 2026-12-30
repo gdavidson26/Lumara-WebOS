@@ -125,6 +125,24 @@ pub(super) const EN: &[(&str, &str)] = &[
         "settings.playback.continue_on_return.help",
         "Going to another app or input pauses what you're watching. With this on, it plays on when you return to Lumara; otherwise it waits for you to press play.",
     ),
+    ("player.rated", "Rated {rating}"),
+    ("player.not_rated", "Not rated"),
+    (
+        "settings.playback.rating_at_start",
+        "Age rating at the start",
+    ),
+    (
+        "settings.playback.rating_at_start.help",
+        "When a film or episode starts, its rating (PG-13, TV-MA and so on) shows in the corner for a few seconds after the controls go away.",
+    ),
+    (
+        "settings.playback.format_badges",
+        "Formats beside the title",
+    ),
+    (
+        "settings.playback.format_badges.help",
+        "While a video plays, its controls say whether you're getting 4K, HDR10, HDR10+, Dolby Vision, Dolby Atmos or DTS:X. A TV that shows a Dolby Vision film in HDR10 says HDR10.",
+    ),
     ("settings.playback.pause_screen", "Pause screen"),
     (
         "settings.playback.pause_screen.help",
@@ -225,6 +243,26 @@ pub(super) const EN: &[(&str, &str)] = &[
     ("player.converted_to", "Converted to {to}"),
     ("player.up_to", "up to {rate}"),
     ("player.problem_convert", "Try a converted stream"),
+    ("player.slow", "Your connection is too slow for this video"),
+    (
+        "player.slow_facts",
+        "It needs about {needed} and the connection gives {measured}.",
+    ),
+    (
+        "player.slow_measured",
+        "The connection gives about {measured}.",
+    ),
+    (
+        "player.slow_offer",
+        "In a lower quality the server converts it to {rate}, until you leave the player.",
+    ),
+    (
+        "player.slow_never",
+        "A lower quality would mean converting the video, and \u{201c}Never convert video\u{201d} is on in Settings.",
+    ),
+    ("player.slow_lowest", "This is already the lowest quality."),
+    ("player.slow_lower", "Lower quality"),
+    ("player.slow_wait", "Keep waiting"),
     ("player.problem_hide_info", "Hide playback info"),
     (
         "player.connection_lost",

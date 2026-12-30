@@ -122,7 +122,9 @@ pub fn lights_down(item: &MediaItem, go: impl FnOnce() + 'static) {
     // A show's page or banner starts one of its episodes.
     let mut ids = vec![item.id.as_str()];
     ids.extend(item.episode.as_ref().map(|e| e.series_id.as_str()));
-    let lit = lumara_platform::scene::measure(&ids)
+    let (title, under) = crate::screens::player::titles(item);
+    let logo = crate::media::hero_images(item).2.is_some();
+    let lit = lumara_platform::scene::measure(&ids, logo, &title, &under.unwrap_or_default())
         .and_then(|json| serde_json::from_str::<Measured>(&json).ok())
         .and_then(|m| m.lit());
     let shown = lit.as_ref().and_then(|l| serde_json::to_string(l).ok());
@@ -151,6 +153,8 @@ struct Measured {
     picture: Placed,
     logo: Option<Placed>,
     title: Option<Words>,
+    /// Where the player draws that same name, when it does.
+    seat: Option<Seat>,
 }
 
 /// An image and the box it's fitted into.
@@ -170,6 +174,20 @@ struct Placed {
 struct Words {
     text: String,
     space: Space,
+    /// They take more than one line.
+    wraps: bool,
+}
+
+/// The place of the name in the player's top bar.
+#[derive(Debug, Deserialize)]
+struct Seat {
+    /// The logo or the line of text.
+    space: Space,
+    /// The letters in that line; the same as `space` for a logo.
+    ink: Space,
+    wraps: bool,
+    /// Color of the text.
+    color: String,
 }
 
 impl Placed {
@@ -216,8 +234,13 @@ pub struct Lit {
     /// Inline style with how high the page's own color reaches from the bottom
     /// of the screen, and where it has faded into the picture.
     pub foot: String,
-    /// The name and the inline style with its place and where it comes from.
+    /// The name on its way to the player's own, and the inline style with its
+    /// place there and where it comes from.
     pub name: Option<(Name, String)>,
+    /// A name the player shows another way (a title over two lines, an episode
+    /// whose player names the show), with its place on the page: it goes with
+    /// the lights, and the player's own comes up after.
+    pub stays: Option<(Name, String)>,
 }
 
 /// From this size on, a picture counts as filling the width of the screen.
@@ -226,18 +249,6 @@ const NEARLY_FULL: f64 = 0.95;
 /// How far down a page's picture starts to fade into the page: the mask on
 /// `.lm-details-banner .lm-art` in the stylesheet.
 const FADES_FROM: f64 = 0.58;
-
-impl Lit {
-    /// The same without the name, for behind a message in the middle.
-    pub fn nameless(mut self) -> Self {
-        self.name = None;
-        self
-    }
-}
-
-/// The name ends in the middle, its center this far down the screen: above
-/// the spinner.
-const NAME_AT: f64 = 0.38;
 
 impl Measured {
     fn lit(self) -> Option<Lit> {
@@ -271,35 +282,57 @@ impl Measured {
             up(top + high),
             up(top + high * FADES_FROM)
         );
-        let name = match (self.logo, self.title) {
-            (Some(logo), _) => Some((logo.drawn(), Name::Logo(logo.src))),
-            // Rounded up, or the last word can wrap to a line of its own.
-            (None, Some(t)) => Some((
-                [t.space[0], t.space[1], t.space[2].ceil() + 1.0, t.space[3]],
-                Name::Text(t.text),
-            )),
-            (None, None) => None,
+        let (was, name, wraps) = match (self.logo, self.title) {
+            (Some(logo), _) => (logo.drawn(), Some(Name::Logo(logo.src)), false),
+            (None, Some(t)) => (t.space, Some(Name::Text(t.text)), t.wraps),
+            (None, None) => ([0.0; 4], None, false),
+        };
+        // Words that break differently in the two places can't be moved from
+        // one to the other.
+        let seat = self
+            .seat
+            .filter(|s| !wraps && !s.wraps && was[2] > 0.0 && s.ink[2] > 0.0);
+        let (name, stays) = match seat {
+            Some(seat) => (name.map(|n| (n, seat.style(was))), None),
+            None => (None, name.map(|n| (n, standing(was)))),
         };
         Some(Lit {
             picture: self.picture.src,
             place,
             grows: scale < 1.0,
             foot,
-            name: name.map(|(s, name)| (name, name_style(s, w, h))),
+            name,
+            stays,
         })
     }
 }
 
-/// Where the name ends up, and how far from there it starts.
-fn name_style(was: Space, w: f64, h: f64) -> String {
-    let left = (w - was[2]) / 2.0;
-    let top = (h * NAME_AT - was[3] / 2.0).max(0.0);
+impl Seat {
+    /// The name's place in the player, and the movement there from `was`, where
+    /// the page has it. It's measured from the top left corner.
+    fn style(&self, was: Space) -> String {
+        let [left, top, width, height] = self.space;
+        // The letters go from one place to the other, whatever room the lines
+        // they stand on leave around them.
+        let by = was[2] / self.ink[2];
+        let x = was[0] - left - by * (self.ink[0] - left);
+        let y = was[1] - top - by * (self.ink[1] - top);
+        format!(
+            "left: {left:.2}px; top: {top:.2}px; width: {width:.2}px; height: {height:.2}px; line-height: {height:.2}px; color: {}; --lm-from: translate({x:.2}px, {y:.2}px) scale({by:.4});",
+            self.color
+        )
+    }
+}
+
+/// The place of a name that stays where the page has it.
+fn standing(at: Space) -> String {
+    // Rounded up, or the last word can wrap to a line of its own.
     format!(
-        "left: {left:.1}px; top: {top:.1}px; width: {:.1}px; height: {:.1}px; --lm-from: translate({:.1}px, {:.1}px);",
-        was[2],
-        was[3],
-        was[0] - left,
-        was[1] - top
+        "left: {:.1}px; top: {:.1}px; width: {:.1}px; height: {:.1}px;",
+        at[0],
+        at[1],
+        at[2].ceil() + 1.0,
+        at[3]
     )
 }
 
@@ -323,6 +356,28 @@ mod tests {
             picture,
             logo: None,
             title: None,
+            seat: None,
+        }
+    }
+
+    /// A logo of 400x100 in a 480x144 box, bottom left: drawn 480x120, 24 px
+    /// down in it.
+    fn logo() -> Placed {
+        Placed {
+            src: "logo.png".into(),
+            size: [400.0, 100.0],
+            space: [80.0, 300.0, 480.0, 144.0],
+            at: [0.0, 1.0],
+            cover: false,
+        }
+    }
+
+    fn seat(space: Space, ink: Space) -> Seat {
+        Seat {
+            space,
+            ink,
+            wraps: false,
+            color: "rgb(1, 2, 3)".into(),
         }
     }
 
@@ -378,22 +433,60 @@ mod tests {
     }
 
     #[test]
-    fn the_logo_keeps_its_size_and_moves_to_the_middle() {
+    fn the_logo_goes_to_the_players_own() {
         let mut m = measured(picture([0.0, 0.0, 1920.0, 780.0], [0.5, 0.25]));
-        // 400x100 in a 480x144 box, bottom left: drawn 480x120, 24 px down.
-        m.logo = Some(Placed {
-            src: "logo.png".into(),
-            size: [400.0, 100.0],
-            space: [80.0, 300.0, 480.0, 144.0],
-            at: [0.0, 1.0],
-            cover: false,
-        });
-        let (name, style) = m.lit().unwrap().name.unwrap();
+        m.logo = Some(logo());
+        let there = [180.0, 54.0, 320.0, 80.0];
+        m.seat = Some(seat(there, there));
+        let lit = m.lit().unwrap();
+        let (name, style) = lit.name.unwrap();
         assert_eq!(name, Name::Logo("logo.png".into()));
         assert_eq!(
             style,
-            "left: 720.0px; top: 350.4px; width: 480.0px; height: 120.0px; --lm-from: translate(-640.0px, -26.4px);"
+            "left: 180.00px; top: 54.00px; width: 320.00px; height: 80.00px; line-height: 80.00px; color: rgb(1, 2, 3); --lm-from: translate(-100.00px, 270.00px) scale(1.5000);"
         );
+        assert_eq!(lit.stays, None, "never in two places");
+    }
+
+    #[test]
+    fn letters_start_where_the_page_has_them() {
+        let mut m = measured(picture([0.0, 0.0, 1920.0, 780.0], [0.5, 0.25]));
+        m.title = Some(Words {
+            text: "Dune".into(),
+            space: [80.0, 300.0, 200.0, 60.0],
+            wraps: false,
+        });
+        // Half as large, 5 px into the line of the player's title.
+        m.seat = Some(seat([180.0, 54.0, 100.0, 40.0], [180.0, 59.0, 100.0, 30.0]));
+        let (_, style) = m.lit().unwrap().name.unwrap();
+        // 54 + 236 + 2 * 5 = 300.
+        assert!(
+            style.ends_with("--lm-from: translate(-100.00px, 236.00px) scale(2.0000);"),
+            "{style}"
+        );
+    }
+
+    #[test]
+    fn a_name_the_player_shows_another_way_goes_with_the_lights() {
+        // No logo in the player.
+        let mut m = measured(picture([0.0, 0.0, 1920.0, 780.0], [0.5, 0.25]));
+        m.logo = Some(logo());
+        let lit = m.lit().unwrap();
+        assert_eq!(lit.name, None);
+        assert_eq!(
+            lit.stays.unwrap().1,
+            "left: 80.0px; top: 324.0px; width: 481.0px; height: 120.0px;"
+        );
+        // A title over two lines on the page, one in the player.
+        let mut m = measured(picture([0.0, 0.0, 1920.0, 780.0], [0.5, 0.25]));
+        m.title = Some(Words {
+            text: "A Long Title".into(),
+            space: [80.0, 300.0, 200.0, 120.0],
+            wraps: true,
+        });
+        m.seat = Some(seat([180.0, 54.0, 100.0, 40.0], [180.0, 59.0, 100.0, 30.0]));
+        let lit = m.lit().unwrap();
+        assert!(lit.name.is_none() && lit.stays.is_some());
     }
 
     #[test]
@@ -411,6 +504,7 @@ mod tests {
             grows: false,
             foot: String::new(),
             name: None,
+            stays: None,
         };
         LIGHTS.set(Some(("a".into(), lit.clone())));
         assert_eq!(take_lights("b"), None, "another title");

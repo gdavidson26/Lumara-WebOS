@@ -509,6 +509,16 @@ impl Ctl {
         tracks.audio = self.audio.peek().or(tracks.audio);
     }
 
+    /// Asks the server again, for a stream of at most `limit` bits per second,
+    /// from `resume_at`.
+    pub fn lower_quality(mut self, limit: u64) {
+        let subtitle = self.current_subtitle();
+        let mut tracks = self.tracks.write();
+        tracks.limit = Some(limit);
+        tracks.subtitle = Some(subtitle);
+        tracks.audio = self.audio.peek().or(tracks.audio);
+    }
+
     fn current_subtitle(&self) -> Option<u32> {
         *self.subtitle.peek()
     }

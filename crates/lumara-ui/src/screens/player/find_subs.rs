@@ -265,6 +265,7 @@ mod tests {
             frame_rate: None,
             profile: None,
             range: lumara_core::playback::VideoRange::Sdr,
+            dolby: None,
             is_default: false,
             is_forced: false,
             delivery_url: None,

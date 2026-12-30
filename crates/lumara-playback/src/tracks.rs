@@ -226,6 +226,7 @@ pub(crate) mod tests {
                 frame_rate: None,
                 profile: None,
                 range: VideoRange::Sdr,
+                dolby: None,
                 is_default: *is_default,
                 is_forced: false,
                 is_external: false,

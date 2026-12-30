@@ -34,7 +34,7 @@ pub fn file_size(bytes: u64) -> String {
 /// object-based sound. The rest (1080p, codecs, plain surround) is in About,
 /// see [`format_badges`].
 pub fn highlights(streams: &[MediaStream]) -> Vec<String> {
-    const WORTH_IT: [&str; 5] = ["4K", "Dolby Vision", "HDR10", "HLG", "DTS:X"];
+    const WORTH_IT: [&str; 6] = ["4K", "Dolby Vision", "HDR10+", "HDR10", "HLG", "DTS:X"];
     format_badges(streams)
         .into_iter()
         .filter_map(|b| {
@@ -92,13 +92,8 @@ pub fn format_badges(streams: &[MediaStream]) -> Vec<String> {
     if let Some(v) = streams.iter().find(|s| s.kind == StreamKind::Video) {
         let res = crate::media::quality_label(v.width.unwrap_or(0), v.height.unwrap_or(0));
         out.extend(res.map(str::to_string));
-        match v.range {
-            VideoRange::DolbyVision | VideoRange::DolbyVisionOnly => {
-                out.push("Dolby Vision".into())
-            }
-            VideoRange::Hdr10 => out.push("HDR10".into()),
-            VideoRange::Hlg => out.push("HLG".into()),
-            VideoRange::Sdr => {}
+        if v.range != VideoRange::Sdr {
+            out.push(v.range.name().into());
         }
         let codec = video_codec_name(&v.codec);
         if !codec.is_empty() {
@@ -200,6 +195,7 @@ mod tests {
             frame_rate: None,
             profile: None,
             range: VideoRange::Sdr,
+            dolby: None,
             is_default: false,
             is_forced: false,
             is_external: false,

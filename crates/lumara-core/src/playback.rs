@@ -42,8 +42,11 @@ pub enum VideoRange {
     /// Standard dynamic range.
     #[default]
     Sdr,
-    /// HDR10 / HDR10+.
+    /// HDR10.
     Hdr10,
+    /// HDR10+: HDR10 with its brightness set scene by scene. Screens without it
+    /// show the plain HDR10 picture.
+    Hdr10Plus,
     /// Hybrid log-gamma (broadcast HDR).
     Hlg,
     /// Dolby Vision with a picture other screens can show too (HDR10, HLG or
@@ -52,6 +55,30 @@ pub enum VideoRange {
     /// Dolby Vision only (profile 5, common in streaming copies): green and
     /// purple on anything that doesn't decode Dolby Vision.
     DolbyVisionOnly,
+}
+
+impl VideoRange {
+    /// The format's own name, the same in every language.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Sdr => "SDR",
+            Self::Hdr10 => "HDR10",
+            Self::Hdr10Plus => "HDR10+",
+            Self::Hlg => "HLG",
+            Self::DolbyVision | Self::DolbyVisionOnly => "Dolby Vision",
+        }
+    }
+}
+
+/// What a Dolby Vision file has besides Dolby Vision.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DolbyVisionFile {
+    /// What a screen without Dolby Vision shows of it. SDR also stands for
+    /// nothing usable ([`VideoRange::DolbyVisionOnly`]).
+    pub without: VideoRange,
+    /// Dolby Vision in a second layer, as on Blu-ray discs. TVs and browsers
+    /// leave it out and show the first layer, which is HDR10.
+    pub two_layers: bool,
 }
 
 /// One stream inside a media file.
@@ -89,6 +116,9 @@ pub struct MediaStream {
     pub profile: Option<String>,
     /// Dynamic range.
     pub range: VideoRange,
+    /// More about it when `range` is Dolby Vision.
+    #[serde(default)]
+    pub dolby: Option<DolbyVisionFile>,
     /// Default track flag.
     pub is_default: bool,
     /// Forced subtitles (signs and foreign dialogue only).
