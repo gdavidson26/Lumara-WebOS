@@ -5,6 +5,17 @@ All notable changes to Lumara for LG webOS are documented here. Entries are gene
 highlights from `UNRELEASED.md`. Versions follow [Semantic Versioning](https://semver.org) and
 are tagged `webos-v<version>`.
 
+## 1.0.2 (2026-12-30)
+
+### Fixes
+
+- **Remote:** Play now only plays and Pause only pauses, so pressing Play twice no longer stops the film. Stop, Rewind and Fast forward work too, on remotes that have them.
+- **Playback:** When the server or the network drops out during a film, Lumara says so and carries on from the same place once it's back. It used to say the file might be damaged.
+- **Resume:** A film or episode you've already watched and are watching again now offers Resume, where it only offered Play before.
+- **Playback:** Leaving a film the server is converting takes half a second at most, down from almost two.
+- **Subtitles:** They step aside while you look for a spot on the timeline, so the time no longer covers them.
+- **Home:** The clock and your name stay readable over bright artwork, and letters like g and y in the banner's title are no longer cut off.
+
 ## 1.0.1 (2026-12-29)
 
 ### Improvements

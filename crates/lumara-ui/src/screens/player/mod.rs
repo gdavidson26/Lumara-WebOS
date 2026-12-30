@@ -398,16 +398,89 @@ fn PlayerScreen(id: String, start: u64) -> Element {
     // mid-scene, and carry on by itself when it's back (crate::fault).
     let health = crate::fault::use_health();
     let mut paused_for_net = use_signal(|| false);
+    // The stream broke because the server was gone: a card says so until it's
+    // back. A TV's own player reports that as a file it can't decode.
+    let mut lost = use_signal(|| false);
+    // The server was gone at some point since this stream was loaded, so an
+    // error soon after it's back is still the broken connection.
+    let mut outage = use_hook(|| CopyValue::new(false));
+
+    // Remembers the place in a stream that broke.
+    let mut keep_place = move || {
+        let live = matches!(prepared.peek().as_ref(), Some(Ok(p)) if live::is_live(p));
+        let playing = *started.peek();
+        let mut resume_at = ctl.resume_at;
+        let begin = *resume_at.peek();
+        resume_at.set(away::continue_at(playing, *position.peek(), begin, live));
+        started.set(false);
+        if playing {
+            kept_open.set(true);
+        }
+    };
+    // Loads it again from there: the same file, or a new stream when the
+    // server was making one.
+    let mut pick_up = move || {
+        let Some(Ok(p)) = prepared.peek().clone() else {
+            return;
+        };
+        outage.set(false);
+        paused_for_net.set(false);
+        lost.set(false);
+        if away::pause_for(p.plan.rung, live::is_live(&p)) == away::Pause::Keep {
+            *load_again.write() += 1;
+            return;
+        }
+        report(ProgressEvent::Stopped);
+        kept_open.set(false);
+        if let Some(server) = conn.server() {
+            let session = p.play_session_id.clone();
+            dioxus::core::spawn_forever(async move {
+                let _ = server.stop_encoding(&session).await;
+            });
+        }
+        *prepare_again.write() += 1;
+    };
+    // The stream stopped with `message`, or just stands still (`None`). First
+    // the server is asked whether it's there: only when it is can the film be
+    // to blame, and only then do a converted stream or an error help.
+    let mut failed = move |message: Option<String>| {
+        let turn = *load_turn.peek();
+        waiting.set(true);
+        spawn(async move {
+            let there = health.still_answers().await;
+            if *load_turn.peek() != turn || *away.peek() {
+                return;
+            }
+            if !there {
+                keep_place();
+                paused_for_net.set(false);
+                waiting.set(false);
+                lost.set(true);
+            } else if *outage.peek() {
+                keep_place();
+                pick_up();
+            } else if ctl.fall_back_to_stream() {
+                started.set(false);
+            } else if message.is_some() {
+                error.set(message);
+            }
+        });
+    };
+
     use_effect(move || {
         let reach = *health.reach.read();
         let Some(v) = ctl.video.peek().clone() else {
             return;
         };
+        if reach == Reach::Unreachable {
+            outage.set(true);
+        }
         match reach {
             Reach::Unreachable if *started.peek() && !v.paused() => {
                 v.pause();
                 paused_for_net.set(true);
             }
+            Reach::Ok if *lost.peek() => pick_up(),
             Reach::Ok if *paused_for_net.peek() => {
                 paused_for_net.set(false);
                 spawn(async move {
@@ -453,9 +526,7 @@ fn PlayerScreen(id: String, start: u64) -> Element {
                 return;
             }
             if let Err(e) = loaded {
-                if !ctl.fall_back_to_stream() {
-                    error.set(Some(e));
-                }
+                failed(Some(e));
                 return;
             }
             // The file starts with the track the device likes. Not `p.audio`:
@@ -669,9 +740,8 @@ fn PlayerScreen(id: String, start: u64) -> Element {
             let now = video.peek().as_ref().map(|v| v.position()).unwrap_or(0.0);
             if (now - last).abs() < 0.25 {
                 stuck += 1;
-                if stuck >= STALL_SECONDS && ctl.fall_back_to_stream() {
-                    started.set(false);
-                    stuck = 0;
+                if stuck == STALL_SECONDS {
+                    failed(None);
                 }
             } else {
                 stuck = 0;
@@ -726,6 +796,7 @@ fn PlayerScreen(id: String, start: u64) -> Element {
             away.set(true);
             wait_for_play.set(true);
             paused_for_net.set(false);
+            lost.set(false);
             *load_turn.write() += 1;
             // The TV may have emptied the element already, which then says
             // 0:00: the last position it told us is the right one.
@@ -854,7 +925,10 @@ fn PlayerScreen(id: String, start: u64) -> Element {
                     // back on (details, Home rows) reloads its resume point.
                     actions.changed();
                 });
-                for _ in 0..30 {
+                // Half a second at most: a server ending a conversion takes
+                // two, and a film that stays up that long after Back or Stop
+                // feels like a button press that got lost.
+                for _ in 0..10 {
                     if done.get() {
                         break;
                     }
@@ -1245,6 +1319,28 @@ fn PlayerScreen(id: String, start: u64) -> Element {
                 ctl.toggle_play();
                 ctl.poke();
             }
+            // Separate buttons say what they want, so pressing Play twice
+            // doesn't pause. Either way the controls show where the film is.
+            RemoteKey::Play | RemoteKey::Pause => {
+                evt.prevent_default();
+                if *paused.peek() == (k == RemoteKey::Play) {
+                    ctl.toggle_play();
+                }
+                ctl.poke();
+            }
+            RemoteKey::Stop => {
+                evt.prevent_default();
+                exit();
+            }
+            RemoteKey::Rewind | RemoteKey::FastForward => {
+                evt.prevent_default();
+                ctl.jump(if k == RemoteKey::FastForward {
+                    steps.forward
+                } else {
+                    -steps.back
+                });
+                ctl.poke();
+            }
             // Right with the controls hidden: a tap jumps forward on release,
             // holding it plays at double speed (extras::Hold).
             RemoteKey::Right if !showing && speeds => {
@@ -1332,6 +1428,8 @@ fn PlayerScreen(id: String, start: u64) -> Element {
         }
     };
 
+    // The time (or picture) over the scrub bar stands where subtitles do.
+    let peeking = use_memo(move || ctl.preview.read().is_some());
     let state = prepared.read().clone();
     let p_ok = match &state {
         Some(Ok(p)) => Some(p.clone()),
@@ -1381,6 +1479,7 @@ fn PlayerScreen(id: String, start: u64) -> Element {
             "data-pause-screen": if (ctl.pause_idle)() && paused() && still_watching().is_none() { "true" } else { "false" },
             "data-raised": if raised { "true" } else { "false" },
             "data-sub-dim": if dim { "true" } else { "false" },
+            "data-peeking": if peeking() { "true" } else { "false" },
             style: "{look}",
             tabindex: "-1",
             onkeydown: keydown,
@@ -1528,7 +1627,7 @@ fn PlayerScreen(id: String, start: u64) -> Element {
                     // once we are, a lost video isn't a playback problem.
                     if *away.peek() { return; }
                     let msg = video.peek().as_ref().and_then(|v| v.error_message());
-                    if msg.is_some() && !ctl.fall_back_to_stream() { error.set(msg); }
+                    if msg.is_some() { failed(msg); }
                 },
             }
             // Dark until the film really moves, then the picture fades in.
@@ -1538,7 +1637,7 @@ fn PlayerScreen(id: String, start: u64) -> Element {
                 if !opened_once() {
                     if let Some(lit) = lights.clone() {
                         // A message has the middle to itself.
-                        controls::LightsDown { lit: if error.read().is_some() || matches!(state, Some(Err(_))) { lit.nameless() } else { lit } }
+                        controls::LightsDown { lit: if lost() || error.read().is_some() || matches!(state, Some(Err(_))) { lit.nameless() } else { lit } }
                     } else if let Some(p) = p_ok.as_ref() {
                         controls::OpeningArt { item: p.item.clone() }
                     }
@@ -1591,6 +1690,7 @@ fn PlayerScreen(id: String, start: u64) -> Element {
                 (None, _) => rsx! { controls::Preparing {} },
                 (Some(Err(Failure::Refused(reasons))), _) => rsx! { controls::Refused { reasons: reasons.clone(), onback: move |_| exit() } },
                 (Some(Err(Failure::Message(m))), _) => rsx! { controls::Problem { message: m.clone(), onback: move |_| exit() } },
+                (Some(Ok(_)), _) if lost() => rsx! { controls::ServerLost { onback: move |_| exit() } },
                 (Some(Ok(p)), Some(e)) => rsx! { controls::Unplayable { prepared: p.clone(), detail: e.clone(),
                     can_convert: ctl.can_convert(never_convert_video),
                     onconvert: move |_| ctl.convert(), onback: move |_| exit() } },

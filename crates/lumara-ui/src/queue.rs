@@ -97,8 +97,8 @@ impl PlayQueue {
         if !item.kind.is_playable() {
             return false;
         }
-        let at = item.user.resume_seconds.filter(|_| !item.user.played);
-        self.play_item(item, at.unwrap_or(0));
+        let at = item.user.resume_point().unwrap_or(0);
+        self.play_item(item, at);
         true
     }
 

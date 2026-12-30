@@ -163,7 +163,7 @@ pub fn PickDialog(query: ItemQuery, onclose: EventHandler<()>) -> Element {
     });
     let start = current
         .as_ref()
-        .and_then(|i| i.user.resume_seconds)
+        .and_then(|i| i.user.resume_point())
         .unwrap_or(0);
     let open_id = current.as_ref().map(|i| i.id.clone()).unwrap_or_default();
     let play_item = current.clone();

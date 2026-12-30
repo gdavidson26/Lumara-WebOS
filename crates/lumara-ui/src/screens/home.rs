@@ -327,7 +327,7 @@ fn HomeRow(
                 && state.flag("home.play_at_once", false);
             let from = move |i: &MediaItem| {
                 at_once.then(|| {
-                    crate::viewing::resume_from(&state, i.user.resume_seconds.unwrap_or(0))
+                    crate::viewing::resume_from(&state, i.user.resume_point().unwrap_or(0))
                 })
             };
             rsx! {

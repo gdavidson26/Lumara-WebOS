@@ -211,6 +211,10 @@ pub(super) const EN: &[(&str, &str)] = &[
         "The stream from the server stopped with an error.",
     ),
     ("player.problem_detail", "Technical detail: {detail}"),
+    (
+        "player.lost_body",
+        "Your place is kept. Playback carries on when the connection is back.",
+    ),
     ("player.fact_delivery", "Delivery"),
     ("player.fact_container", "Container"),
     ("player.fact_video", "Video"),

@@ -10,6 +10,9 @@
 //!   (Back = 461; colour keys 403–406)
 //! - Samsung Tizen key codes: <https://developer.samsung.com/smarttv/develop/guides/user-interaction/remote-control.html>
 //!   (Back = 10009; colour keys 403–406 after `tizen.tvinputdevice.registerKey`)
+//!
+//! Both use the same codes for the media buttons: Rewind 412, Stop 413,
+//! Play 415, Fast forward 417, Pause 19 (Samsung adds 10252 for Play/Pause).
 
 /// A remote/keyboard action Lumara understands, independent of platform.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,8 +37,18 @@ pub enum RemoteKey {
     Yellow,
     /// Blue colour key.
     Blue,
-    /// Play/pause media key.
+    /// One button for both: plays when paused, pauses when playing.
     PlayPause,
+    /// A Play button of its own: only ever starts.
+    Play,
+    /// A Pause button of its own: only ever pauses.
+    Pause,
+    /// Stop: leaves the film, like Back does.
+    Stop,
+    /// Rewind.
+    Rewind,
+    /// Fast forward.
+    FastForward,
     /// A function key used only by the maintainer dev panel (F2 on a keyboard).
     DevToggle,
 }
@@ -57,6 +70,11 @@ pub fn map(key: &str, key_code: u32) -> Option<RemoteKey> {
         "ColorF2Yellow" => Some(RemoteKey::Yellow),
         "ColorF3Blue" => Some(RemoteKey::Blue),
         "MediaPlayPause" => Some(RemoteKey::PlayPause),
+        "MediaPlay" => Some(RemoteKey::Play),
+        "MediaPause" => Some(RemoteKey::Pause),
+        "MediaStop" => Some(RemoteKey::Stop),
+        "MediaRewind" => Some(RemoteKey::Rewind),
+        "MediaFastForward" => Some(RemoteKey::FastForward),
         "F2" => Some(RemoteKey::DevToggle),
         _ => None,
     };
@@ -71,7 +89,12 @@ pub fn map(key: &str, key_code: u32) -> Option<RemoteKey> {
         404 => Some(RemoteKey::Green),
         405 => Some(RemoteKey::Yellow),
         406 => Some(RemoteKey::Blue),
-        415 | 19 | 10252 => Some(RemoteKey::PlayPause),
+        10252 => Some(RemoteKey::PlayPause),
+        415 => Some(RemoteKey::Play),
+        19 => Some(RemoteKey::Pause),
+        413 => Some(RemoteKey::Stop),
+        412 => Some(RemoteKey::Rewind),
+        417 => Some(RemoteKey::FastForward),
         _ => None,
     })
 }
@@ -126,6 +149,20 @@ mod tests {
     fn maps_colour_keys() {
         assert_eq!(map("Unidentified", 403), Some(RemoteKey::Red));
         assert_eq!(map("ColorF3Blue", 0), Some(RemoteKey::Blue));
+    }
+
+    #[test]
+    fn media_buttons_each_have_their_own_job() {
+        // Play and Pause were one toggle once: Play then paused a film that
+        // was already playing.
+        assert_eq!(map("Unidentified", 415), Some(RemoteKey::Play));
+        assert_eq!(map("Unidentified", 19), Some(RemoteKey::Pause));
+        assert_eq!(map("Unidentified", 10252), Some(RemoteKey::PlayPause));
+        assert_eq!(map("Unidentified", 413), Some(RemoteKey::Stop));
+        assert_eq!(map("Unidentified", 412), Some(RemoteKey::Rewind));
+        assert_eq!(map("Unidentified", 417), Some(RemoteKey::FastForward));
+        assert_eq!(map("MediaPlay", 0), Some(RemoteKey::Play));
+        assert_eq!(map("MediaPlayPause", 179), Some(RemoteKey::PlayPause));
     }
 
     #[test]

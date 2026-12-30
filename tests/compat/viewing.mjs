@@ -75,6 +75,18 @@ const check = (name, ok, detail) => { if (!ok) failed = true; console.log(`${ok 
 // seconds over ones it hasn't prepared yet, and the browser has only six
 // connections to it.
 const holding = { on: false, now: new Set(), most: 0 };
+// And one that can be gone altogether, for one film.
+let gone = false;
+const forward = (req, res) => {
+  const on = ask(mock + req.url, { method: req.method, headers: req.headers }, (got) => {
+    res.writeHead(got.statusCode, got.headers);
+    got.pipe(res);
+  });
+  on.on('error', () => res.destroy());
+  req.pipe(on);
+};
+const vanishing = createServer((req, res) => (gone ? res.destroy() : forward(req, res)));
+await new Promise((ready) => vanishing.listen(0, '127.0.0.1', ready));
 const slow = createServer((req, res) => {
   if (holding.on && /\/Images\//.test(req.url)) {
     holding.now.add(res);
@@ -82,12 +94,7 @@ const slow = createServer((req, res) => {
     res.on('close', () => holding.now.delete(res));
     return;
   }
-  const on = ask(mock + req.url, { method: req.method, headers: req.headers }, (got) => {
-    res.writeHead(got.statusCode, got.headers);
-    got.pipe(res);
-  });
-  on.on('error', () => res.destroy());
-  req.pipe(on);
+  forward(req, res);
 });
 await new Promise((ready) => slow.listen(0, '127.0.0.1', ready));
 
@@ -324,6 +331,22 @@ try {
         await key(37, 'ArrowLeft');
         is('the button names both steps', /5/.test(await evaluate(`document.querySelector('[data-focus-id="player-rewind"]').getAttribute('aria-label')`))
           && /10/.test(await evaluate(`document.querySelector('[data-focus-id="player-forward"]').getAttribute('aria-label')`)), 'back 5, forward 10');
+        // Buttons of their own on some remotes: Play never pauses, Pause never
+        // plays, the other three do what they say.
+        const film = () => evaluate(`(function () { var f = ${v}; return f ? { at: f.currentTime, paused: f.paused } : null; })()`);
+        const press1 = async (code) => { await key(code); await sleep(500); return film(); };
+        is('Play starts it', !(await press1(415)).paused, 'playing');
+        is('Play again leaves it playing', !(await press1(415)).paused, 'playing');
+        is('Pause pauses it', (await press1(19)).paused, 'paused');
+        const still = await press1(19);
+        is('Pause again leaves it paused', still.paused, 'paused');
+        const ahead = await press1(417);
+        is('Fast forward jumps ahead', Math.abs(ahead.at - still.at - 10) < 1.5, `${still.at} -> ${ahead.at}`);
+        await sleep(700);
+        const behind = await press1(412);
+        is('Rewind jumps back', Math.abs(ahead.at - behind.at - 5) < 1.5, `${ahead.at} -> ${behind.at}`);
+        await key(413);
+        await until('Stop to leave the film', `!document.querySelector('.lm-player')`);
       }),
 
     // LG's player says "playing" a second before a resumed film moves. The
@@ -607,6 +630,19 @@ try {
       }))`));
       const screen = await evaluate(`document.documentElement.clientWidth`);
       is('the picture and its shade fill the banner, up to the top of the screen', boxes.every((b) => b.top <= 0 && b.wide >= screen && b.high > 300), JSON.stringify(boxes));
+      // The clock and the name have only the shade behind them, and LG's
+      // typeface hangs lower than most under a clamped title.
+      const look = JSON.parse(await evaluate(`(function () {
+        var bar = document.querySelector('.lm-clock').getBoundingClientRect(), shade = document.querySelector('.lm-spotlight-shade');
+        var title = document.createElement('h1'); title.className = 'lm-spotlight-title lm-clamp-2'; title.textContent = 'gypsy';
+        document.querySelector('.lm-spotlight-body').appendChild(title);
+        var t = getComputedStyle(title), room = (parseFloat(t.lineHeight) - parseFloat(t.fontSize)) / 2 + parseFloat(t.paddingBottom);
+        var out = { room: room / parseFloat(t.fontSize), stops: getComputedStyle(shade).backgroundImage.split('linear-gradient')[1].match(/0\\.\\d+\\)/g).map(parseFloat),
+          under: parseFloat(getComputedStyle(document.documentElement).fontSize) * 3.5 + innerHeight * 0.05 > bar.bottom };
+        title.remove(); return JSON.stringify(out);
+      })()`));
+      is('the shade is dark down to under the clock', look.under && look.stops[1] >= 0.6, JSON.stringify(look));
+      is('a title has room for its lowest letters', look.room > 0.2, look.room.toFixed(2));
       const seen = await evaluate(`window.watchBanner(20000)`);
       const list = seen.changes;
       is('it changes on time', list.length >= 2 && list.slice(1).every((c) => Math.abs(c.after - 6100) < 500), list.map((c) => c.after).join(', '));
@@ -816,6 +852,34 @@ try {
       holding.on = false;
       holding.now.forEach((res) => res.destroy());
     }, `http://127.0.0.1:${slow.address().port}`),
+
+    // A TV fetches a film by itself, and calls a server that went away a file
+    // it can't decode. The film itself comes from the stand-in, not the server.
+    run('server lost', choices({ 'playback.subtitle_language': 'en', 'playback.subtitle_mode': 'always' }), async ({ v, evaluate, until, playing, text, shot, focused, asked, is }) => {
+      await evaluate(`window.__lumaraGo('/play/m-bbb/0')`);
+      await playing('film playing');
+      await sleep(3000);
+      const broken = (code) => evaluate(`(function () { var f = ${v}; Object.defineProperty(f, 'error', { value: { code: ${code} }, configurable: true });
+        f.pause(); f.dispatchEvent(new Event('error')); var at = f.currentTime; delete f.error; return at; })()`);
+      gone = true;
+      const at = await broken(3);
+      await until('the card', `!!document.querySelector('.lm-player-problem')`, 12000);
+      const said = await text('.lm-player-problem');
+      is('it says the server is gone, not that the file is bad', /reach|offline/i.test(said) && !/damaged|decode/i.test(said), said.replace(/\n+/g, ' / '));
+      await until('focus on trying again', `document.activeElement.getAttribute('data-focus-id') === 'player-problem-retry'`, 2000);
+      await shot('server-lost');
+      const before = asked.length;
+      gone = false;
+      await until('the card to go by itself', `!document.querySelector('.lm-player-problem')`, 20000);
+      await playing('the film again');
+      const now = await evaluate(`${v}.currentTime`);
+      is('it goes on where it was', now >= at - 1 && now < at + 6, `${at} -> ${now}`);
+      is('with the same file', asked.length === before, `${asked.length - before} new question(s)`);
+      // With the server there, the film is to blame: a stream is asked for.
+      await broken(3);
+      for (let i = 0; i < 40 && asked.length === before; i++) await sleep(100);
+      is('a film that fails by itself is asked for as a stream', asked.length > before && !asked[asked.length - 1].EnableDirectPlay, `${asked.length - before} new question(s)`);
+    }, `http://127.0.0.1:${vanishing.address().port}`),
 
     run('genres', choices({}), async ({ evaluate, until, shot, focused, is }) => {
       // Every tile's size, and any name that is cut off or leaves its tile.
@@ -1046,6 +1110,7 @@ try {
 } finally {
   server.kill();
   slow.close();
+  vanishing.close();
   seerr.close();
 }
 process.exit(failed ? 1 : 0);

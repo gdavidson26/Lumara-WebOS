@@ -652,13 +652,28 @@ fn Shell() -> Element {
                     });
                     return;
                 }
-                // The remote's play/pause key controls the music anywhere
-                // outside the full-screen player (which handles it itself).
-                if k == RemoteKey::PlayPause {
+                // The remote's media buttons control the music anywhere
+                // outside the full-screen player (which handles them itself).
+                if matches!(
+                    k,
+                    RemoteKey::PlayPause
+                        | RemoteKey::Play
+                        | RemoteKey::Pause
+                        | RemoteKey::Stop
+                        | RemoteKey::Rewind
+                        | RemoteKey::FastForward
+                ) {
                     let music = consume_context::<crate::music::MusicPlayer>();
                     if music.active() {
                         evt.prevent_default();
-                        music.toggle();
+                        match k {
+                            RemoteKey::Play => music.resume(),
+                            RemoteKey::Pause => music.pause(),
+                            RemoteKey::Stop => music.stop(),
+                            RemoteKey::Rewind => music.previous(),
+                            RemoteKey::FastForward => music.next(),
+                            _ => music.toggle(),
+                        }
                     }
                     return;
                 }

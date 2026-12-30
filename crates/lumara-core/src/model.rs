@@ -118,6 +118,19 @@ pub struct UserState {
     pub unplayed_count: Option<u32>,
 }
 
+impl UserState {
+    /// Where to go on from, in seconds, if the title was stopped partway.
+    ///
+    /// `played` doesn't matter: finishing a title clears its place on the
+    /// server, so a watched title with a place is one being watched again
+    /// (seen on Jellyfin 12: `Played: true` with `PlaybackPositionTicks`).
+    /// Every screen asks this one question here, so a card's progress bar and
+    /// its page's Play button can't disagree.
+    pub fn resume_point(&self) -> Option<u64> {
+        self.resume_seconds.filter(|s| *s > 0)
+    }
+}
+
 /// A user the server lists on its sign-in screen (Jellyfin's "show this user
 /// on the login screen" setting). Public information: no token involved.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -481,6 +494,22 @@ pub struct FilterOptions {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_watched_title_being_watched_again_can_be_resumed() {
+        let at = |played, resume_seconds| {
+            UserState {
+                played,
+                resume_seconds,
+                ..UserState::default()
+            }
+            .resume_point()
+        };
+        assert_eq!(at(false, Some(600)), Some(600));
+        assert_eq!(at(true, Some(600)), Some(600));
+        assert_eq!(at(true, None), None);
+        assert_eq!(at(false, Some(0)), None);
+    }
 
     #[test]
     fn session_debug_hides_token() {

@@ -106,8 +106,8 @@ fn builds(root: &Path) -> Option<String> {
         history.set(&std::fs::read_to_string(root.join(file)).ok()?);
     }
     history.finish();
-    let newest = history.builds.iter().rev().take(KEEP);
-    Some(newest.map(String::as_str).collect())
+    let newest = history.builds.iter().enumerate().rev().take(KEEP);
+    Some(newest.map(|(i, build)| build.text(i + 1)).collect())
 }
 
 /// Follows the files through their history.
@@ -121,7 +121,31 @@ struct History {
     /// The commit being read: its date, and its new notes with their heading.
     date: Option<String>,
     new: Vec<(String, String)>,
-    builds: Vec<String>,
+    builds: Vec<Build>,
+}
+
+/// One build's notes.
+struct Build {
+    /// Every size the files had while this was the newest build. Usually one,
+    /// but a release moves notes out of them without telling anything new.
+    sizes: Vec<usize>,
+    /// " (2026-12-27)", or nothing before it's committed.
+    date: String,
+    notes: String,
+}
+
+impl Build {
+    /// The build as `whats_new.rs` reads it: "## 3+300+280 (2026-12-27)", its
+    /// number and its sizes, then its notes.
+    fn text(&self, number: usize) -> String {
+        let mut out = format!("## {number}");
+        for size in &self.sizes {
+            // Writing to a string can't fail.
+            let _ = write!(out, "+{size}");
+        }
+        let _ = write!(out, "{}\n{}\n", self.date, self.notes);
+        out
+    }
 }
 
 impl History {
@@ -139,25 +163,32 @@ impl History {
         }
     }
 
-    /// The commit is read: with new notes, it's a build.
+    /// The commit is read: with new notes, it's a build. Without, it's still
+    /// the last one, which may now be known by another size.
     fn finish(&mut self) {
         let date = self.date.take();
+        let size: usize = self.sizes.iter().sum();
         if self.new.is_empty() {
+            if let Some(last) = self.builds.last_mut()
+                && !last.sizes.contains(&size)
+            {
+                last.sizes.push(size);
+            }
             return;
         }
-        let number = self.builds.len() + 1;
-        let size: usize = self.sizes.iter().sum();
-        let date = date.map(|d| format!(" ({d})")).unwrap_or_default();
-        let mut out = format!("## {number}+{size}{date}\n");
+        let mut notes = String::new();
         // New things first, whichever file they came from.
         let order = ["Features", "Improvements", "Fixes"];
         self.new
             .sort_by_key(|(h, _)| order.iter().position(|o| o == h));
         for (heading, note) in self.new.drain(..) {
             // Writing to a string can't fail.
-            let _ = write!(out, "\n### {heading}\n\n{note}\n");
+            let _ = write!(notes, "\n### {heading}\n\n{note}\n");
         }
-        out.push('\n');
-        self.builds.push(out);
+        self.builds.push(Build {
+            sizes: vec![size],
+            date: date.map(|d| format!(" ({d})")).unwrap_or_default(),
+            notes,
+        });
     }
 }

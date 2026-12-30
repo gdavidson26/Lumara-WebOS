@@ -953,9 +953,11 @@ body {
 .lm-spotlight-shade {
   position: absolute; top: calc(-1 * var(--lm-under-bar)); right: 0; bottom: 0; left: 0;
   /* Left: the overview ends at about 43% of the width, and it's still dark
-     there, so it can be read over a white sky. Top: a little, for the bar. */
+     there, so it can be read over a white sky. Top: strong down to the bar's
+     own height, then gone, because the clock and the name in the bar have
+     nothing else behind them and artwork can hold bright lettering there. */
   background:
-    linear-gradient(180deg, rgba(7,8,11,0.5) 0%, rgba(7,8,11,0) 9rem),
+    linear-gradient(180deg, rgba(7,8,11,0.78) 0%, rgba(7,8,11,0.66) var(--lm-under-bar), rgba(7,8,11,0) 11rem),
     linear-gradient(90deg, rgba(7,8,11,0.84) 0%, rgba(7,8,11,0.74) 30%, rgba(7,8,11,0.58) 43%, rgba(7,8,11,0) 72%);
   /* Faded at the bottom, or the shade's own edge shows; it stays strong lower
      down, where the title and buttons sit. */
@@ -965,7 +967,7 @@ body {
 }
 [data-theme="light"] .lm-spotlight-shade {
   background:
-    linear-gradient(180deg, rgba(238,236,231,0.6) 0%, rgba(238,236,231,0) 9rem),
+    linear-gradient(180deg, rgba(238,236,231,0.86) 0%, rgba(238,236,231,0.74) var(--lm-under-bar), rgba(238,236,231,0) 11rem),
     linear-gradient(90deg, rgba(238,236,231,0.9) 0%, rgba(238,236,231,0.8) 30%, rgba(238,236,231,0.64) 43%, rgba(238,236,231,0) 72%);
 }
 /* On phones the text runs the full width, so a shade that fades out at 72%
@@ -992,8 +994,9 @@ body {
 .lm-clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .lm-clamp-4 { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 /* A clamped display title: its tight 1.05 line height would let the clamp's
-   hidden overflow cut the last line's descenders (g, y, p). */
-.lm-spotlight-title.lm-clamp-3 { line-height: 1.12; padding-bottom: 0.08em; }
+   hidden overflow cut the last line's descenders (g, y, p). LG's own typeface
+   reaches lower than most, so there's room for that; the margin gives it back. */
+.lm-spotlight-title.lm-clamp-2, .lm-spotlight-title.lm-clamp-3 { line-height: 1.12; padding-bottom: 0.18em; margin-bottom: calc(var(--lm-s3) - 0.18em); }
 /* "More" under a clamped overview: a quiet link, Play stays the primary action. */
 .lm-overview-more { display: inline-block; margin: calc(-1 * var(--lm-s4)) 0 var(--lm-s5); }
 .lm-tagline { margin: 0 0 var(--lm-s3); font-style: italic; color: var(--lm-text-2); }
@@ -1466,8 +1469,10 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) bright
 .lm-subs {
   position: absolute; left: 8%; right: 8%; bottom: var(--lm-sub-bottom, 7vh);
   text-align: center; pointer-events: none; z-index: 1;
-  transition: transform var(--lm-d-med) var(--lm-ease-move);
+  transition: transform var(--lm-d-med) var(--lm-ease-move), opacity var(--lm-d-fast) linear;
 }
+/* The time or picture over the scrub bar needs the same spot. */
+.lm-player[data-peeking="true"] .lm-subs { opacity: 0; }
 /* Lifted to clear the control bar: the subtitles' 7% bottom offset is
    swapped for the bar's measured height (--lm-bar-h) plus a gap. The player
    fills the viewport, so 7% of it is 7vh. */
@@ -1705,9 +1710,6 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) bright
 .lm-pause-screen .lm-meta { color: rgba(244, 242, 238, 0.75); }
 .lm-pause-overview { margin: 0 0 var(--lm-s4); color: rgba(244, 242, 238, 0.82); font-size: var(--lm-t-body); line-height: 1.5; }
 .lm-clamp-4 { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
-/* A clamped display title: its tight 1.05 line height would let the clamp's
-   hidden overflow cut the last line's descenders (g, y, p). */
-.lm-spotlight-title.lm-clamp-3 { line-height: 1.12; padding-bottom: 0.08em; }
 .lm-pause-facts { display: flex; flex-wrap: wrap; align-items: baseline; color: rgba(244, 242, 238, 0.7); font-size: var(--lm-t-small); font-variant-numeric: tabular-nums; }
 .lm-pause-facts > * + * { margin-left: var(--lm-s4); }
 .lm-pause-ends { color: #f4f2ee; font-weight: 600; }

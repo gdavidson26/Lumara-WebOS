@@ -167,10 +167,14 @@ mod unreleased {
         }
     }
 
+    /// The number of the build with a size nearest to `size`, the newest of
+    /// them if several are. A heading is "## 3+300+280 (2026-12-27)": the
+    /// number, then every size that build had (`build.rs`).
     pub(super) fn nearest(builds: &str, size: usize) -> Option<String> {
         builds
             .lines()
             .filter_map(|l| l.strip_prefix("## ")?.split(' ').next()?.split_once('+'))
+            .flat_map(|(n, sizes)| sizes.split('+').map(move |s| (n, s)))
             .filter_map(|(n, s)| Some((n, s.parse::<usize>().ok()?.abs_diff(size))))
             .min_by_key(|(_, off)| *off)
             .map(|(n, _)| n.to_string())
@@ -240,6 +244,12 @@ mod tests {
         assert_eq!(unreleased::nearest(log, 200).as_deref(), Some("2"));
         assert_eq!(unreleased::nearest(log, 290).as_deref(), Some("3"));
         assert_eq!(unreleased::nearest("", 5), None);
+        // A release took notes out of build 3, down to about build 2's size.
+        let log = "## 3+300+201 (2026-12-27)\n\n## 2+199\n";
+        assert_eq!(unreleased::nearest(log, 201).as_deref(), Some("3"));
+        assert_eq!(unreleased::nearest(log, 300).as_deref(), Some("3"));
+        assert_eq!(unreleased::nearest(log, 200).as_deref(), Some("3"));
+        assert_eq!(unreleased::nearest(log, 199).as_deref(), Some("2"));
         // The one that's running is the newest, and no two share their notes.
         let all = versions();
         let now = named(&stamp("0.0.0"));

@@ -35,7 +35,7 @@ fn server_name() -> String {
 }
 
 /// "Trying again in 4 s." or "Trying again now."
-fn retry_line(retry_in: Option<u64>) -> String {
+pub fn retry_line(retry_in: Option<u64>) -> String {
     match retry_in {
         Some(n) => t("fault.retry_in").replace("{n}", &n.to_string()),
         None => t("fault.retrying").to_string(),
@@ -76,6 +76,15 @@ pub fn ReachBanner() -> Element {
     }
 }
 
+/// The heading for a lost connection: the server is gone, or this device is.
+pub fn lost_title(online: bool) -> String {
+    if online {
+        t("fault.down_title").replace("{server}", &server_name())
+    } else {
+        t("fault.offline_title").to_string()
+    }
+}
+
 /// Full screen when the server has been out of reach for a while (or never
 /// answered since Lumara started), in place of screens that would only fail.
 #[component]
@@ -84,18 +93,12 @@ pub fn ServerDown() -> Element {
     let nav = navigator();
     use_initial_focus("fault-retry");
     let online = *health.online.read();
-    let name = server_name();
-    let (title, body) = if online {
-        (
-            t("fault.down_title").replace("{server}", &name),
-            t("fault.down_body"),
-        )
+    let title = lost_title(online);
+    let body = t(if online {
+        "fault.down_body"
     } else {
-        (
-            t("fault.offline_title").to_string(),
-            t("fault.offline_body"),
-        )
-    };
+        "fault.offline_body"
+    });
     rsx! {
         section { class: "lm-form lm-glass lm-locked", role: "alert",
             h1 { class: "lm-ellipsis", "{title}" }

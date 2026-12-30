@@ -167,10 +167,7 @@ fn DetailsScreen(id: String) -> Element {
     let meta = meta_line(&item);
     let is_series = item.kind == ItemKind::Series;
     let playable = item.kind.is_playable();
-    let resume = item
-        .user
-        .resume_seconds
-        .filter(|s| *s > 0 && !item.user.played);
+    let resume = item.user.resume_point();
     // Songs go to the background music player; see `PlayQueue::play_item`.
     let queue = consume_context::<crate::queue::PlayQueue>();
     let (play_item, start_item) = (item.clone(), item.clone());
@@ -417,7 +414,7 @@ fn NotFound() -> Element {
 
 /// "Play S1 E3", or "Resume S1 E3" for one stopped halfway.
 fn next_label(e: &MediaItem) -> String {
-    let started = e.user.resume_seconds.is_some_and(|s| s > 0) && !e.user.played;
+    let started = e.user.resume_point().is_some();
     let number = e.episode.as_ref().and_then(|x| x.season.zip(x.episode));
     match number {
         Some((s, n)) => t(if started {

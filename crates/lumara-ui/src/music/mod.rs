@@ -133,6 +133,13 @@ impl MusicPlayer {
         }
     }
 
+    /// Goes on, if it's paused.
+    pub fn resume(self) {
+        if self.element.peek().as_ref().is_some_and(|v| v.paused()) {
+            self.toggle();
+        }
+    }
+
     /// Pauses, e.g. when a film starts in the full-screen player.
     pub fn pause(self) {
         if let Some(v) = self.element.peek().clone()

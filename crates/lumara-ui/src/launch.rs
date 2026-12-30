@@ -61,11 +61,7 @@ pub async fn route_for(
         && item.kind.is_playable()
         && item.kind != ItemKind::Track
     {
-        let start = item
-            .user
-            .resume_seconds
-            .filter(|_| !item.user.played)
-            .unwrap_or(0);
+        let start = item.user.resume_point().unwrap_or(0);
         let start = crate::viewing::resume_from(app, start);
         return Route::Player { id: item.id, start };
     }

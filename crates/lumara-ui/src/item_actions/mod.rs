@@ -294,10 +294,7 @@ fn MainMenu(item: MediaItem, origin: Origin, view: Signal<View>) -> Element {
     let g = SCOPE.to_string();
 
     let playable = kind.is_playable();
-    let resume = item
-        .user
-        .resume_seconds
-        .filter(|s| *s > 0 && !item.user.played);
+    let resume = item.user.resume_point();
     let watchable = matches!(
         kind,
         ItemKind::Movie | ItemKind::Episode | ItemKind::Series | ItemKind::Season

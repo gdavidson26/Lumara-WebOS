@@ -393,7 +393,7 @@ pub fn Spotlight(count: usize, interval: u64, mix: String) -> Element {
 /// A film stopped halfway: Play goes on from there, and says so. (What a show
 /// goes on with is only known once it's asked for.)
 fn resumes(item: &MediaItem) -> bool {
-    !item.user.played && item.user.resume_seconds.is_some_and(|s| s > 0)
+    item.user.resume_point().is_some()
 }
 
 #[cfg(test)]

@@ -1121,6 +1121,31 @@ pub fn Problem(message: String, onback: EventHandler<()>) -> Element {
     }
 }
 
+/// The server went away in the middle of a film. It carries on by itself when
+/// the server is back, so there's little to do but wait or leave.
+#[component]
+pub fn ServerLost(onback: EventHandler<()>) -> Element {
+    use_initial_focus("player-problem-retry");
+    let health = crate::fault::use_health();
+    let online = *health.online.read();
+    rsx! {
+        div { class: "lm-player-status",
+            div { class: "lm-form lm-glass lm-player-problem", role: "alert",
+                h2 { "{crate::fault::screens::lost_title(online)}" }
+                p { "{t(\"player.lost_body\")}" }
+                if online {
+                    p { class: "lm-hint", "aria-live": "off", "{crate::fault::screens::retry_line(*health.retry_in.read())}" }
+                }
+                div { class: "lm-form-actions",
+                    Button { id: "player-problem-retry", label: t("fault.try_now").to_string(), primary: true,
+                        onactivate: move |_| health.try_now() }
+                    Button { id: "player-problem-back", label: t("player.back").to_string(), onactivate: move |_| onback.call(()) }
+                }
+            }
+        }
+    }
+}
+
 /// The video stopped with an error after it was ready to play: why, the
 /// technical detail, a converted stream when that could help, the stream
 /// facts on request, and Back.

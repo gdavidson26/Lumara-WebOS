@@ -138,6 +138,27 @@ impl Health {
         self.start_probing();
     }
 
+    /// Asks the server whether it's there, for something that broke without
+    /// Lumara's own requests noticing: the browser or the TV fetches a film by
+    /// itself, and its error doesn't say whether the file or the network was
+    /// to blame. When there's no answer, the usual banner and retries start.
+    pub async fn still_answers(mut self) -> bool {
+        let Some(server) = self.server.peek().clone() else {
+            return false;
+        };
+        let ticket = *self.ticket.peek();
+        if *self.online.peek() && probe(&server).await != Probe::Unreachable {
+            return true;
+        }
+        if *self.ticket.peek() == ticket {
+            // Said outright: a question that timed out reports nothing.
+            self.rules.write().offline(crate::time::now_ms());
+            self.sync();
+            self.start_probing();
+        }
+        false
+    }
+
     /// Loads the current screen again (a slow screen's "Try again").
     pub fn reload_screen(mut self) {
         let next = *self.reload.peek() + 1;
