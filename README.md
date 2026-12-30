@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/thumb.png" alt="Lumara for LG webOS" width="640"></p>
+
 # Lumara for LG webOS
 
 Lumara is an app for your Jellyfin library on LG TVs: films, shows, music and live TV, made for a
