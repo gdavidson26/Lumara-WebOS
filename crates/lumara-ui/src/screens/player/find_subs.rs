@@ -1,14 +1,18 @@
 //! Getting subtitles a film doesn't have, without leaving it: the server asks
-//! its subtitle providers, and a pick is downloaded, added to the title and
-//! shown from where the film is.
+//! its subtitle providers and, where the Companion plugin is linked to it,
+//! Bazarr. A pick is downloaded, added to the title and shown from where the
+//! film is.
 
 use std::time::Duration;
 
 use dioxus::prelude::*;
 use lumara_core::playback::{MediaStream, StreamKind};
 use lumara_core::settings::{SettingKind, find};
-use lumara_core::subtitles::RemoteSubtitle;
-use lumara_playback::tracks::three_letters;
+use lumara_core::subtitles::{
+    BazarrProblem, BazarrSearch, FetchState, MOST, RemoteSubtitle, SubtitleSource,
+};
+use lumara_core::{CoreError, CoreResult};
+use lumara_playback::tracks::{same_language, three_letters};
 
 use super::ctl::Ctl;
 use super::session::Prepared;
@@ -20,6 +24,13 @@ use crate::session::{Connection, use_connection};
 /// server answers before it has added it, and says nothing if that fails.
 const LOOK_EVERY: Duration = Duration::from_millis(1500);
 const LOOKS: usize = 20;
+/// The same when Bazarr has probably replaced a file, so nothing may be added.
+const LOOKS_REPLACED: usize = 8;
+/// The plugin answers each question about Bazarr within some seconds, so this
+/// many in a row is well over the minute and a half a search can take there.
+const BAZARR_ASKS: usize = 40;
+/// Between two of those questions, for when it answers at once.
+const BAZARR_PAUSE: Duration = Duration::from_millis(500);
 /// How long a sentence about it stays on screen.
 const NOTE: Duration = Duration::from_secs(4);
 
@@ -50,6 +61,27 @@ fn added(before: &[MediaStream], now: &[MediaStream]) -> Option<u32> {
         .map(|s| s.index)
 }
 
+/// The track whose file was replaced by one of `wanted`'s kind: Bazarr gives a
+/// language's subtitles the same file name every time, so a better one takes
+/// the place of the old one and no track is added.
+fn replaced(now: &[MediaStream], wanted: &RemoteSubtitle) -> Option<u32> {
+    now.iter()
+        .filter(|s| s.kind == StreamKind::Subtitle && s.is_external)
+        .filter(|s| s.is_forced == wanted.forced)
+        .rfind(|s| {
+            s.language
+                .as_deref()
+                .is_some_and(|l| same_language(l, &wanted.language))
+        })
+        .map(|s| s.index)
+}
+
+/// A downloaded track: its number, and whether it's one more than before.
+struct Fetched {
+    index: u32,
+    new: bool,
+}
+
 /// Downloads what's put into [`Ctl::fetching`]. It lives in the player, not in
 /// the menu, so closing the menu doesn't stop it.
 pub fn use_fetcher(ctl: Ctl) {
@@ -63,12 +95,12 @@ pub fn use_fetcher(ctl: Ctl) {
             let mut fetching = ctl.fetching;
             fetching.set(None);
             match done {
-                Some(index) => {
+                Some(got) => {
                     let mut menu = ctl.menu;
                     if *menu.peek() == Some(super::ctl::Menu::FindSubtitles) {
                         menu.set(None);
                     }
-                    ctl.show_new_subtitle(index);
+                    ctl.show_fetched_subtitle(got.index, got.new);
                     ctl.flash_for(t("player.find.added").to_string(), NOTE);
                 }
                 None => ctl.flash_for(t("player.find.failed").to_string(), NOTE),
@@ -77,7 +109,7 @@ pub fn use_fetcher(ctl: Ctl) {
     });
 }
 
-async fn fetch(ctl: Ctl, conn: Connection, subtitle_id: &str) -> Option<u32> {
+async fn fetch(ctl: Ctl, conn: Connection, wanted: &RemoteSubtitle) -> Option<Fetched> {
     let server = conn.server()?;
     // Each version of a film is a title of its own on the server, with the
     // version's id.
@@ -86,17 +118,121 @@ async fn fetch(ctl: Ctl, conn: Connection, subtitle_id: &str) -> Option<u32> {
         _ => return None,
     };
     let before = server.item(&file).await.ok()?.streams;
-    server.download_subtitle(&file, subtitle_id).await.ok()?;
-    for _ in 0..LOOKS {
+    let asked = match wanted.source {
+        SubtitleSource::Server => server.download_subtitle(&file, &wanted.id).await.is_ok(),
+        SubtitleSource::Bazarr => bazarr_download(&server, &file, &wanted.id).await,
+    };
+    if !asked {
+        return None;
+    }
+    let replaces = wanted.source == SubtitleSource::Bazarr && replaced(&before, wanted).is_some();
+    let mut last = before.clone();
+    for _ in 0..if replaces { LOOKS_REPLACED } else { LOOKS } {
         crate::time::sleep(LOOK_EVERY).await;
         // One failed look isn't the end of it.
-        if let Ok(item) = server.item(&file).await
-            && let Some(index) = added(&before, &item.streams)
-        {
-            return Some(index);
+        if let Ok(item) = server.item(&file).await {
+            if let Some(index) = added(&before, &item.streams) {
+                return Some(Fetched { index, new: true });
+            }
+            last = item.streams;
         }
     }
-    None
+    // Bazarr said it saved the file, so the track that was there has it now.
+    replaces
+        .then(|| replaced(&last, wanted))
+        .flatten()
+        .map(|index| Fetched { index, new: false })
+}
+
+/// Has Bazarr download a file, and waits until it's saved. False when it isn't.
+async fn bazarr_download(server: &crate::session::Server, file: &str, hit: &str) -> bool {
+    let bazarr = crate::requests::gateway(server);
+    let Ok(mut state) = bazarr.bazarr_download(file, hit).await else {
+        return false;
+    };
+    for _ in 0..BAZARR_ASKS {
+        match state {
+            FetchState::Done => return true,
+            FetchState::Failed => return false,
+            FetchState::Working => {}
+        }
+        crate::time::sleep(BAZARR_PAUSE).await;
+        // One failed question isn't the end of it.
+        state = bazarr
+            .bazarr_progress(file, hit)
+            .await
+            .unwrap_or(FetchState::Working);
+    }
+    false
+}
+
+/// Bazarr's results for a file, once it has them. `None` without Bazarr.
+async fn ask_bazarr(conn: &Connection, file: &str) -> Option<BazarrSearch> {
+    let server = conn.server()?;
+    let bazarr = crate::requests::gateway(&server);
+    let problem = |p| BazarrSearch {
+        problem: Some(p),
+        ..Default::default()
+    };
+    for _ in 0..BAZARR_ASKS {
+        match bazarr.bazarr_subtitles(file).await {
+            Ok(s) if s.searching => crate::time::sleep(BAZARR_PAUSE).await,
+            Ok(s) => return Some(s),
+            // No plugin, one from before this, or no Bazarr.
+            Err(CoreError::NoCompanion) => return None,
+            Err(_) => return Some(problem(BazarrProblem::Failed)),
+        }
+    }
+    Some(problem(BazarrProblem::Slow))
+}
+
+fn problem_key(p: BazarrProblem) -> &'static str {
+    match p {
+        BazarrProblem::NotInArr => "player.find.bazarr.not_in_arr",
+        BazarrProblem::OtherFile => "player.find.bazarr.other_file",
+        BazarrProblem::NotInBazarr => "player.find.bazarr.not_in_bazarr",
+        BazarrProblem::NoProfile => "player.find.bazarr.no_profile",
+        BazarrProblem::FileMissing => "player.find.bazarr.file_missing",
+        BazarrProblem::Providers => "player.find.bazarr.providers",
+        BazarrProblem::Slow => "player.find.bazarr.slow",
+        BazarrProblem::Failed => "player.find.bazarr.failed",
+    }
+}
+
+/// Everything found in `language`: the server's own results first, because they
+/// are there first and a list shouldn't move under the finger.
+fn found_in(
+    language: &str,
+    server: Option<&CoreResult<Vec<RemoteSubtitle>>>,
+    bazarr: Option<&BazarrSearch>,
+) -> Vec<RemoteSubtitle> {
+    let own = server.and_then(|r| r.as_ref().ok()).into_iter().flatten();
+    let theirs = bazarr
+        .into_iter()
+        .flat_map(|b| &b.items)
+        .filter(|h| same_language(&h.language, language))
+        .take(MOST);
+    own.cloned()
+        .chain(theirs.cloned().map(RemoteSubtitle::from))
+        .collect()
+}
+
+/// The sentence for when both have answered and there's nothing to pick.
+/// `name` is the language's.
+fn nothing(
+    name: &str,
+    server: &CoreResult<Vec<RemoteSubtitle>>,
+    bazarr: Option<&BazarrSearch>,
+) -> String {
+    match (server, bazarr) {
+        // Bazarr's reason says more than "nothing found" does.
+        (_, Some(b)) if b.problem.is_some() => {
+            t(b.problem.map_or("player.find.bazarr.failed", problem_key)).to_string()
+        }
+        (Err(e), _) => crate::fault::error_text(e),
+        (Ok(_), Some(_)) => t("player.find.bazarr_none").replace("{language}", name),
+        (Ok(_), None) => t("player.find.none").replace("{language}", name),
+    }
 }
 
 /// Two-letter languages to search in, with their names.
@@ -112,9 +248,21 @@ fn languages() -> Vec<(&'static str, &'static str)> {
         .collect()
 }
 
+/// The release a result was made for, or that nobody said.
+fn title_of(s: &RemoteSubtitle) -> &str {
+    if s.name.is_empty() {
+        t("player.find.unnamed")
+    } else {
+        &s.name
+    }
+}
+
 /// What's worth knowing about a result besides its name.
 fn details(s: &RemoteSubtitle) -> String {
-    let mut out = vec![s.provider.clone()];
+    let mut out = vec![match s.source {
+        SubtitleSource::Server => s.provider.clone(),
+        SubtitleSource::Bazarr => t("player.find.bazarr").replace("{provider}", &s.provider),
+    }];
     for (is, key) in [
         (s.exact, "player.find.exact"),
         (s.forced, "player.track_forced"),
@@ -124,6 +272,10 @@ fn details(s: &RemoteSubtitle) -> String {
         if is {
             out.push(t(key).to_string());
         }
+    }
+    // "Made for this file" already says it fits.
+    if let Some(n) = s.score.filter(|_| !s.exact) {
+        out.push(t("player.find.match").replace("{n}", &n.to_string()));
     }
     if let Some(n) = s.downloads.filter(|n| *n > 0) {
         out.push(t("player.find.downloads").replace("{n}", &crate::i18n::decimal(n as f64, 0, 0)));
@@ -149,6 +301,14 @@ pub fn FindPanel(prepared: Prepared) -> Element {
     });
     let mut choosing = use_signal(|| false);
     let file = prepared.source.id.clone();
+    // Once for all languages: Bazarr searches in those of the title's profile.
+    let bazarr = use_resource({
+        let file = file.clone();
+        move || {
+            let file = file.clone();
+            async move { ask_bazarr(&conn, &file).await }
+        }
+    });
     let results = use_resource(move || {
         let (file, language) = (file.clone(), language());
         async move {
@@ -168,7 +328,12 @@ pub fn FindPanel(prepared: Prepared) -> Element {
     let answer = answer
         .as_ref()
         .and_then(|a| a.as_ref())
-        .filter(|(l, _)| *l == language());
+        .filter(|(l, _)| *l == language())
+        .map(|(_, found)| found);
+    let bazarr = bazarr.read();
+    let asking = bazarr.is_none();
+    let bazarr = bazarr.as_ref().and_then(|b| b.as_ref());
+    let list = found_in(&language(), answer, bazarr);
     let fetching = (ctl.fetching)();
     let title = t("player.find");
 
@@ -203,32 +368,30 @@ pub fn FindPanel(prepared: Prepared) -> Element {
                     span { "{t(\"player.find.language_name\")}" }
                     span { class: "lm-menu-detail", "{name}" }
                 }
-                match answer {
-                    None => rsx! { crate::fault::screens::Loading {} },
-                    Some((_, Err(e))) => rsx! { p { class: "lm-find-note", role: "status", "{crate::fault::error_text(e)}" } },
-                    Some((_, Ok(list))) if list.is_empty() => rsx! {
-                        p { class: "lm-find-note", role: "status", {t("player.find.none").replace("{language}", name)} }
-                    },
-                    Some((_, Ok(list))) => rsx! {
-                        for s in list.iter().cloned() {
-                            Focusable { key: "{s.id}", id: format!("player-find-r-{}", s.id), group: "player-menu".to_string(), class: "lm-menu-item lm-find-result",
-                                label: format!("{}, {}", s.name, details(&s)),
-                                onactivate: {
-                                    let id = s.id.clone();
-                                    move |_| {
-                                        let mut fetching = ctl.fetching;
-                                        if fetching.peek().is_none() {
-                                            fetching.set(Some(id.clone()));
-                                        }
-                                    }
-                                },
-                                span { class: "lm-find-name", "{s.name}" }
-                                span { class: "lm-menu-detail",
-                                    if fetching.as_deref() == Some(s.id.as_str()) { "{t(\"player.find.adding\")}" } else { "{details(&s)}" }
+                for s in list.iter().cloned() {
+                    Focusable { key: "{s.id}", id: format!("player-find-r-{}", s.id), group: "player-menu".to_string(), class: "lm-menu-item lm-find-result",
+                        label: format!("{}, {}", title_of(&s), details(&s)),
+                        onactivate: {
+                            let wanted = s.clone();
+                            move |_| {
+                                let mut fetching = ctl.fetching;
+                                if fetching.peek().is_none() {
+                                    fetching.set(Some(wanted.clone()));
                                 }
                             }
+                        },
+                        span { class: "lm-find-name", "{title_of(&s)}" }
+                        span { class: "lm-menu-detail",
+                            if fetching.as_ref().is_some_and(|f| f.id == s.id) { "{t(\"player.find.adding\")}" } else { "{details(&s)}" }
                         }
-                    },
+                    }
+                }
+                match answer {
+                    None => rsx! { crate::fault::screens::Loading {} },
+                    // Only said when there is a Bazarr: without one it answers at once.
+                    Some(_) if asking => rsx! { p { class: "lm-find-note", role: "status", "{t(\"player.find.bazarr_searching\")}" } },
+                    Some(own) if list.is_empty() => rsx! { p { class: "lm-find-note", role: "status", "{nothing(name, own, bazarr)}" } },
+                    Some(_) => rsx! {},
                 }
             }
         }
@@ -246,6 +409,7 @@ fn refocus(focus: crate::focus::FocusManager, id: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lumara_core::subtitles::BazarrHit;
 
     fn sub(index: u32, title: &str, external: bool) -> MediaStream {
         MediaStream {
@@ -298,6 +462,72 @@ mod tests {
         for (id, _) in languages() {
             assert!(three_letters(id).is_some_and(|c| c.len() == 3), "{id}");
         }
+    }
+
+    fn hit(id: &str, language: &str) -> BazarrHit {
+        BazarrHit {
+            id: id.into(),
+            provider: "podnapisi".into(),
+            language: language.into(),
+            score: 61,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn both_searches_are_listed_in_the_language_asked_for() {
+        let own = Ok(vec![RemoteSubtitle {
+            id: "own".into(),
+            ..Default::default()
+        }]);
+        let bazarr = BazarrSearch {
+            items: vec![hit("a", "pt-BR"), hit("b", "en"), hit("c", "pt")],
+            ..Default::default()
+        };
+        let ids = |l: &str, own, b| -> Vec<String> {
+            found_in(l, own, b).into_iter().map(|s| s.id).collect()
+        };
+        assert_eq!(ids("pt", Some(&own), Some(&bazarr)), ["own", "a", "c"]);
+        // Bazarr's show even when the server's own search failed or is slow.
+        let failed = Err(CoreError::NoCompanion);
+        assert_eq!(ids("en", Some(&failed), Some(&bazarr)), ["b"]);
+        assert_eq!(ids("en", None, Some(&bazarr)), ["b"]);
+        assert!(ids("fr", None, Some(&bazarr)).is_empty());
+    }
+
+    #[test]
+    fn nothing_found_says_why() {
+        let none = Ok(Vec::new());
+        let bazarr = |problem| BazarrSearch {
+            problem,
+            ..Default::default()
+        };
+        assert!(nothing("French", &none, None).contains("Open Subtitles"));
+        assert!(nothing("French", &none, Some(&bazarr(None))).contains("language profile"));
+        assert_eq!(
+            nothing(
+                "French",
+                &none,
+                Some(&bazarr(Some(BazarrProblem::FileMissing)))
+            ),
+            t("player.find.bazarr.file_missing")
+        );
+    }
+
+    #[test]
+    fn a_replaced_file_is_the_one_in_its_language() {
+        let track = |index, language: &str, external| MediaStream {
+            language: Some(language.into()),
+            ..sub(index, language, external)
+        };
+        let now = [
+            track(2, "eng", false),
+            track(3, "eng", true),
+            track(4, "fre", true),
+        ];
+        let wanted = |l| RemoteSubtitle::from(hit("x", l));
+        assert_eq!(replaced(&now, &wanted("en")), Some(3));
+        assert_eq!(replaced(&now, &wanted("de")), None);
     }
 
     #[test]

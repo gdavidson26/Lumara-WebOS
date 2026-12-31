@@ -63,7 +63,50 @@ pub(super) const EN: &[(&str, &str)] = &[
     ),
     (
         "player.find.none",
-        "Nothing found in {language}. Your server searches with a subtitle plugin, such as Open Subtitles. If it has none, an administrator can add one.",
+        "Nothing found in {language}. Your server searches with a subtitle plugin, such as Open Subtitles, or with Bazarr. If it has neither, an administrator can add one.",
+    ),
+    ("player.find.bazarr", "{provider} through Bazarr"),
+    ("player.find.match", "{n}% match"),
+    ("player.find.unnamed", "Release not named"),
+    (
+        "player.find.bazarr_searching",
+        "Bazarr is asking its providers. This can take a minute.",
+    ),
+    (
+        "player.find.bazarr_none",
+        "Nothing found in {language}. Bazarr only looks for the languages in the title's language profile.",
+    ),
+    (
+        "player.find.bazarr.not_in_arr",
+        "Bazarr can't search for this title, because Radarr or Sonarr doesn't have it or isn't linked to Lumara.",
+    ),
+    (
+        "player.find.bazarr.other_file",
+        "Bazarr can't search for this version. Radarr or Sonarr has a different file.",
+    ),
+    (
+        "player.find.bazarr.not_in_bazarr",
+        "Bazarr doesn't have this title yet. It copies its list from Radarr and Sonarr every so often.",
+    ),
+    (
+        "player.find.bazarr.no_profile",
+        "This title has no language profile in Bazarr, so Bazarr doesn't look for any subtitles. An administrator can choose one there.",
+    ),
+    (
+        "player.find.bazarr.file_missing",
+        "Bazarr can't find this file. An administrator can check the path mappings in Bazarr's settings.",
+    ),
+    (
+        "player.find.bazarr.providers",
+        "None of Bazarr's subtitle providers can be asked right now. They may be off, or paused after too many searches.",
+    ),
+    (
+        "player.find.bazarr.slow",
+        "Bazarr's providers took too long to answer. Try again in a minute.",
+    ),
+    (
+        "player.find.bazarr.failed",
+        "Bazarr didn't answer the search. An administrator can check it under Server, Companion.",
     ),
     ("player.stats.picture", "Picture size"),
     ("player.stats.ahead", "Loaded ahead"),

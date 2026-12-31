@@ -130,8 +130,8 @@ pub(crate) struct Ctl {
     pub second_pick: Signal<Option<Option<u32>>>,
     /// The language to look for a second set in, from the settings.
     pub second_language: CopyValue<Option<String>>,
-    /// The id of the subtitles being downloaded ([`super::find_subs`]).
-    pub fetching: Signal<Option<String>>,
+    /// The subtitles being downloaded ([`super::find_subs`]).
+    pub fetching: Signal<Option<lumara_core::subtitles::RemoteSubtitle>>,
     /// Where presses that haven't jumped yet will land ([`super::jump`]).
     pub pending: Signal<Option<f64>>,
     /// The presses of the jump going on.
@@ -455,10 +455,10 @@ impl Ctl {
         }
     }
 
-    /// Shows a subtitle track the server has just added, from where the film
-    /// is. That takes asking the server again: the film was opened before the
-    /// track existed.
-    pub fn show_new_subtitle(mut self, index: u32) {
+    /// Shows a subtitle track the server has just added (`new`), or whose file
+    /// it has just replaced, from where the film is. That takes asking the
+    /// server again: the film was opened before that.
+    pub fn show_fetched_subtitle(mut self, index: u32, new: bool) {
         let pos = self
             .video
             .peek()
@@ -466,8 +466,8 @@ impl Ctl {
             .map(|v| v.position())
             .unwrap_or(0.0);
         self.resume_at.set(pos);
-        // The server numbers it among the others, so the ones after it move up.
-        let moved = |i: u32| if i >= index { i + 1 } else { i };
+        // The server numbers a new one among the others, so the ones after it move up.
+        let moved = |i: u32| if new && i >= index { i + 1 } else { i };
         let second = *self.second_pick.peek();
         self.second_pick.set(second.map(|picked| picked.map(moved)));
         let mut tr = *self.tracks.peek();

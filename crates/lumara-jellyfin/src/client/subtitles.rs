@@ -45,6 +45,7 @@ impl From<RemoteSubtitleDto> for RemoteSubtitle {
             forced: yes(d.forced),
             hearing_impaired: yes(d.hearing_impaired),
             machine: yes(d.ai_translated) || yes(d.machine_translated),
+            ..Self::default()
         }
     }
 }

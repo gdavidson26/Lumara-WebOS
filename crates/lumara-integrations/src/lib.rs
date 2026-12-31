@@ -27,6 +27,7 @@ use lumara_core::requests::{
     ServiceHealth, TagSyncResult, TitleDetails, WatchlistItem, WriteResult,
 };
 use lumara_core::server::MediaServer;
+use lumara_core::subtitles::{BazarrFetch, BazarrSearch, FetchState};
 use lumara_core::watching::{NowWatching, WatchOverview};
 use lumara_core::{CoreError, CoreResult};
 use serde::de::DeserializeOwned;
@@ -419,6 +420,26 @@ impl<'a> Gateway<'a> {
             None,
         )
         .await
+    }
+
+    /// What Bazarr has for a film or episode. It may still be searching: ask
+    /// again then. [`CoreError::NoCompanion`] without Bazarr (or with a plugin
+    /// from before this).
+    pub async fn bazarr_subtitles(&self, item_id: &str) -> CoreResult<BazarrSearch> {
+        self.get(&format!("Subtitles/{}", enc(item_id))).await
+    }
+
+    /// Has Bazarr download one of its results.
+    pub async fn bazarr_download(&self, item_id: &str, hit: &str) -> CoreResult<FetchState> {
+        let path = format!("Subtitles/{}/{}", enc(item_id), enc(hit));
+        let f: BazarrFetch = self.call(Method::Post, &path, None).await?;
+        Ok(f.state)
+    }
+
+    /// How that download is going.
+    pub async fn bazarr_progress(&self, item_id: &str, hit: &str) -> CoreResult<FetchState> {
+        let path = format!("Subtitles/{}/{}", enc(item_id), enc(hit));
+        Ok(self.get::<BazarrFetch>(&path).await?.state)
     }
 
     /// The apps' health (admins).

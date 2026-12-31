@@ -5,6 +5,12 @@ All notable changes to Lumara for LG webOS are documented here. Entries are gene
 highlights from `UNRELEASED.md`. Versions follow [Semantic Versioning](https://semver.org) and
 are tagged `webos-v<version>`.
 
+## 1.1.1 (2026-12-31)
+
+### Fixes
+
+- **Subtitles:** "Find subtitles" in the player also searches through Bazarr when the server has it linked, and says why when Bazarr can't help with a title. It used to ask only Jellyfin's own subtitle plugins. Needs version 1.5.1 of the Companion plugin.
+
 ## 1.1.0 (2026-12-31)
 
 ### Features

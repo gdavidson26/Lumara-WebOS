@@ -163,6 +163,12 @@ pub(crate) fn two_letters(code: &str) -> Option<&'static str> {
         .map(|(two, _)| *two)
 }
 
+/// Whether two codes ("pt-BR", "fre", "en") name the same language. Codes
+/// that aren't known never do.
+pub fn same_language(a: &str, b: &str) -> bool {
+    two_letters(a).is_some_and(|a| two_letters(b) == Some(a))
+}
+
 /// The three-letter code servers search subtitles by (the bibliographic one,
 /// "ger", which is what Jellyfin's own list uses).
 pub fn three_letters(code: &str) -> Option<&'static str> {
@@ -189,7 +195,8 @@ const CODES: &[(&str, &[&str])] = &[
     ("ja", &["jpn"]),
     ("ko", &["kor"]),
     ("nl", &["dut", "nld"]),
-    ("no", &["nor", "nob"]),
+    // "nb" is Bokmål, which is what Bazarr calls Norwegian.
+    ("no", &["nor", "nob", "nb"]),
     ("pl", &["pol"]),
     ("pt", &["por"]),
     ("ro", &["rum", "ron"]),
@@ -204,6 +211,16 @@ const CODES: &[(&str, &[&str])] = &[
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn languages_are_the_same_however_they_are_written() {
+        assert!(same_language("pt-BR", "pt"));
+        assert!(same_language("fre", "fr") && same_language("fra", "fre"));
+        assert!(same_language("nb", "no"));
+        assert_eq!(three_letters("no"), Some("nor"));
+        assert!(!same_language("en", "fr"));
+        assert!(!same_language("xx", "xx") && !same_language("", ""));
+    }
     use AudioSwitch::{NeedsStream, Playing, To};
     use lumara_core::playback::VideoRange;
 
