@@ -18,7 +18,7 @@ are tagged `webos-v<version>`.
 
 - **Pressing Play:** The title goes straight to the top corner, where the player shows it, instead of stopping in the middle first.
 - **Requests:** An approved request says "Requested", with a film's cinema and digital release dates or a show's next episode under it. The dates need Companion plugin 1.4.0 on your server.
-- **Opening a title:** An upright poster turns onto its side and becomes the title's wide picture, which grows into the page before the words come in. Cards that are already wide, like Continue watching, go straight there.
+- **Opening a title:** An upright poster turns over like a card, with the title's wide picture on its back, which grows into the page before the words come in. Cards that are already wide, like Continue watching, go straight there.
 
 ### Fixes
 

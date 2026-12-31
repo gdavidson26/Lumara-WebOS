@@ -9,11 +9,11 @@
         "appDescription": "Your Jellyfin library, on your TV",
         "iconUri": "https://raw.githubusercontent.com/gdavidson26/Lumara-WebOS/main/platforms/webos/icons/largeIcon.png",
         "id": "io.github.gdavidson26.lumara",
-        "installedSize": 13047294,
+        "installedSize": 13048778,
         "ipkHash": {
-          "sha256": "155f6b19c36be6b0eb5d989d5719cac8d91efff443c0cb59eb6c1731c6462f01"
+          "sha256": "d292afee3ef380009730bec050a40c3f2ff51bb74ea0564daee06aafd74e071d"
         },
-        "ipkSize": 3691548,
+        "ipkSize": 3691974,
         "ipkUrl": "https://github.com/gdavidson26/Lumara-WebOS/releases/download/v1.0.2/Lumara-webOS-1.0.2.ipk",
         "rootRequired": false,
         "sourceUrl": "https://github.com/gdavidson26/Lumara-WebOS",

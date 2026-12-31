@@ -1015,9 +1015,9 @@ body {
 /* Details. */
 .lm-details { position: relative; min-height: 26rem; margin: calc(-1 * var(--lm-s6)) calc(-1 * var(--lm-safe-x)) var(--lm-s6); padding: var(--lm-s7) var(--lm-safe-x) var(--lm-s5); display: flex; align-items: flex-end; }
 .lm-details-banner { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
-/* Quarter turn: the card that was chosen becomes its page's picture. A poster
-   turns onto its side in the middle of the screen, a wide card goes straight
-   there; it lands on the page's own picture and the words come in on top.
+/* Flip: the card that was chosen becomes its page's picture. A poster turns
+   over on its way to the middle, with the picture on its back, a wide card goes
+   straight there; it lands on the page's own picture and the words come in on top.
    All of it moves outside the page that goes (lumara-platform/src/scene.rs),
    above dialogs, because the random pick opens a page from one. */
 .lm-step { position: fixed; z-index: 55; top: 0; right: 0; bottom: 0; left: 0; overflow: hidden; pointer-events: none; }
@@ -1031,6 +1031,7 @@ body {
    and Play is, as soon as the page is drawn. */
 .lm-stepping .lm-details[data-step="turn"], .lm-stepping .lm-details[data-step="turn"] ~ * { opacity: 0; }
 .lm-step-words .lm-details[data-step="turn"] .lm-details-body, .lm-step-words .lm-details[data-step="turn"] + * { opacity: 0; }
+.lm-details[data-step="turn"] .lm-details-body > * { transform-origin: 0 100%; }
 /* The same picture is on top of it already: fading in unseen only holds up the
    words. */
 .lm-details[data-step="turn"] .lm-details-banner img { transition: none; }

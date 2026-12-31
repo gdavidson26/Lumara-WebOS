@@ -19,7 +19,7 @@ are tagged `web-v<version>`.
 - **Random:** Pick again slides the next title in once its poster is ready, and never suggests the same title twice in a row. The dialog and its buttons no longer jump around while it picks.
 - **Pressing Play:** The page's picture dims like a cinema and the title moves to the top corner, where the player shows it, instead of the screen going black first.
 - **Requests:** An approved request says "Requested", with a film's cinema and digital release dates or a show's next episode under it. The dates need Companion plugin 1.4.0 on your server.
-- **Opening a title:** An upright poster turns onto its side and becomes the title's wide picture, which grows into the page before the words come in. Cards that are already wide, like Continue watching, go straight there.
+- **Opening a title:** An upright poster turns over like a card, with the title's wide picture on its back, which grows into the page before the words come in. Cards that are already wide, like Continue watching, go straight there.
 
 ### Fixes
 

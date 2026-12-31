@@ -16,10 +16,10 @@
     if (!e) return null;
     return { box: whole && e.tagName === 'IMG' ? drawn(e) : box(e), shown: shown(e), ready: e.tagName !== 'IMG' || (e.complete && e.naturalWidth > 0), text: e.textContent };
   }
-  // How far it's turned, in degrees.
+  // How far it's turned over, in degrees: 90 is seen from the edge.
   function angle(e) {
-    var m = getComputedStyle(e).transform.match(/matrix\(([^,]+), ([^,]+)/);
-    return m ? Math.round(Math.atan2(parseFloat(m[2]), parseFloat(m[1])) * 180 / Math.PI) : 0;
+    var m = getComputedStyle(e).transform.match(/matrix3d\((.+)\)/), n = m && m[1].split(',').map(parseFloat);
+    return n ? Math.round(Math.atan2(-n[2], n[0]) * 180 / Math.PI) : 0;
   }
   function turning(selector) { var o = look(selector), e = document.querySelector(selector); if (o) { o.angle = angle(e); o.whole = [].some.call(e.querySelectorAll('img'), function (i) { return i.complete && i.naturalWidth > 0 && parseFloat(getComputedStyle(i).opacity) > 0.99; }); } return o; }
   // Every name of the film that can be seen, for "never two". What lies under

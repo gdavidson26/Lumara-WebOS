@@ -70,7 +70,8 @@ fn once_drawn(go: impl FnOnce() + 'static) {
 }
 
 /// Opens the next screen with `go` after `hold` milliseconds (two frames at
-/// least), if it's `wanted` by then.
+/// least), if it's `wanted` by then. A card that's still being drawn sets off
+/// first.
 fn after(hold: u32, wanted: fn() -> bool, go: impl FnOnce() + 'static) {
     if LEAVING.replace(true) {
         return;
@@ -82,6 +83,9 @@ fn after(hold: u32, wanted: fn() -> bool, go: impl FnOnce() + 'static) {
     dioxus::core::spawn_forever(async move {
         lumara_platform::perf::next_frame().await;
         lumara_platform::perf::next_frame().await;
+        while lumara_platform::scene::waiting() {
+            lumara_platform::perf::next_frame().await;
+        }
         if hold > 0 {
             crate::time::sleep(std::time::Duration::from_millis(hold.into())).await;
         }

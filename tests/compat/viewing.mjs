@@ -1329,9 +1329,15 @@ try {
           const way = seen.filter((f) => f.wide), end = seen[seen.length - 1], mid = way.map((f) => ({ x: f.wide.box[0] + f.wide.box[2] / 2, y: f.wide.box[1] + f.wide.box[3] / 2, w: f.wide.box[2], at: f.at, angle: f.wide.angle }));
           const first = seen.find((f) => f.poster);
           is(`${from}: it starts where the card was`, first && near(first.poster.box, card, 14), `card ${round(card)}, first ${first && round(first.poster.box)}`);
+          // Drawn there a few times before it moves: a TV that's still preparing
+          // it would skip the first half of the way.
+          const waits = seen.filter((f) => f.poster && near(f.poster.box, card, 14)).length;
+          is(`${from}: it sets off once it's drawn`, waits >= (motion === 'lite' ? 3 : 1), `${waits} frames at its place`);
           is(`${from}: its pictures are there`, seen.every((f) => f.posterReady) && way.some((f) => f.wide.whole), `${way.filter((f) => f.wide.whole).length} of ${way.length} frames with the page's`);
-          const empty = seen.filter((f) => f.at >= first.at && !(f.poster && f.poster.shown > 0.35) && !(f.wide && f.wide.shown > 0.35) && !(f.art && f.art.shown > 0.35));
-          is(`${from}: it can always be seen`, empty.length === 0, `${empty.length} frames without`);
+          // A card that turns over is a line for a moment, and only then.
+          const edge = (f) => (f.poster && f.poster.shown > 0.35 && f.turned > 84) || (f.wide && f.wide.shown > 0.35 && f.wide.angle < -84);
+          const empty = seen.filter((f) => f.at >= first.at && !(f.poster && f.poster.shown > 0.35) && !(f.wide && f.wide.shown > 0.35) && !(f.art && f.art.shown > 0.35)), thin = seen.filter(edge);
+          is(`${from}: it can always be seen`, empty.length === 0 && (!thin.length || (upright && thin[thin.length - 1].at - thin[0].at < 50)), `${empty.length} frames without, ${thin.length} from the edge`);
           const resting = way.filter((f) => f.art && f.wide.shown > 0.99).pop();
           is(`${from}: it lands on the page's own picture`, resting && near(resting.wide.box, end.art.box, 6), `${resting && round(resting.wide.box)} on ${round(end.art.box)}`);
           is(`${from}: nothing is left of it`, !end.wide && !end.poster && !end.dim, `gone ${Math.round((way[way.length - 1] || first).at - first.at)} ms after it started`);
@@ -1339,8 +1345,13 @@ try {
           const early = seen.filter((f) => f.wide && f.wide.shown > 0.99 && f.words.some((o) => o > 0.02));
           is(`${from}: the words wait for it`, early.length === 0 && end.words.every((o) => o === 1), `${early.length} frames early`);
           if (upright) {
-            is(`${from}: it turns a quarter`, mid[0].angle < -55 && mid[mid.length - 1].angle === 0 && mid.every((m, i) => !i || m.angle >= mid[i - 1].angle - 1), `${mid[0].angle} to ${mid[mid.length - 1].angle} degrees`);
-            const flat = mid.find((m) => m.angle > -4);
+            const front = seen.filter((f) => f.poster && f.poster.shown > 0.5), behind = way.filter((f) => f.wide.shown > 0.5), rises = (list) => list.every((n, i) => !i || n >= list[i - 1] - 1);
+            const fronts = front.map((f) => f.turned), backs = behind.map((f) => f.wide.angle);
+            is(`${from}: it turns over`, fronts[0] < 25 && fronts[fronts.length - 1] > 35 && backs[0] < -25 && backs[backs.length - 1] === 0 && rises(fronts) && rises(backs), `${fronts[0]} to ${fronts[fronts.length - 1]}, then ${backs[0]} to ${backs[backs.length - 1]} degrees`);
+            is(`${from}: one side at a time`, !seen.some((f) => f.poster && f.wide && f.poster.shown > 0.02 && f.wide.shown > 0.02), `${front.length} and ${behind.length} frames`);
+            const tall = [front[front.length - 1].poster.box[3], behind[0].wide.box[3]];
+            is(`${from}: both sides are equally high`, Math.abs(tall[0] / tall[1] - 1) < 0.25, tall.map(Math.round).join(' and '));
+            const flat = mid.find((m, i) => m.angle > -2 && way[i].wide.shown > 0.5);
             is(`${from}: in the middle of the screen`, Math.abs(flat.x - 960) < 70 && Math.abs(flat.y - 540) < 90 && flat.w > 700 && flat.w < 1250, `${Math.round(flat.x)} ${Math.round(flat.y)}, ${Math.round(flat.w)} px wide`);
           } else {
             is(`${from}: it goes straight there`, seen.every((f) => !f.turned && !(f.wide && f.wide.angle)) && mid.every((m, i) => !i || m.w >= mid[i - 1].w - 1), `${way.length} frames, ${Math.round(mid[0].w)} to ${Math.round(mid[mid.length - 1].w)} px`);
