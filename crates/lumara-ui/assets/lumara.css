@@ -712,7 +712,9 @@ body {
 }
 
 /* ---------------------------------------------------------------- Mobile/touch */
-[data-form="touch"] .lm-layer { padding: var(--lm-s5) var(--lm-s4); }
+/* The side margin is a fixed size here. Full-width sections reach out by
+   --lm-safe-x, so it has to match or the page scrolls sideways. */
+[data-form="touch"] .lm-layer { --lm-safe-x: var(--lm-s4); padding: var(--lm-s5) var(--lm-s4); }
 [data-form="touch"] .lm-settings { display: block; }
 [data-form="touch"] .lm-settings-nav {
   display: flex; flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
@@ -1161,6 +1163,9 @@ body {
 .lm-search-bar .lm-field-label { display: block; margin-bottom: var(--lm-s3); color: var(--lm-text); font-size: var(--lm-t-title); font-weight: 650; line-height: 1.2; }
 /* Chrome draws its clear button in blue; a remote can't reach it at all. */
 input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) brightness(1.4); }
+/* The browser draws the calendar button and its pop-up. */
+input[type="datetime-local"] { color-scheme: dark; }
+[data-theme="light"] input[type="datetime-local"] { color-scheme: light; }
 [data-form="tv"] input[type="search"]::-webkit-search-cancel-button { display: none; }
 /* Type chips sit under the field they filter, left-aligned with it (the
    shared pill row is right-aligned for settings rows). */
@@ -1898,12 +1903,17 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) bright
 .lm-admin { max-width: 52rem; }
 /* With its menu at the side. */
 .lm-admin-wide { max-width: 72rem; }
+/* This page scrolls as a whole on a TV, unlike Settings: the menu's panel ends
+   with the menu instead of running down beside a long page. */
+[data-form="tv"] .lm-settings.lm-admin-frame { align-items: flex-start; }
 .lm-admin-wide .lm-admin-panel { flex: 1 1 auto; min-width: 0; max-width: 52rem; }
 .lm-admin-wide .lm-admin-panel > :first-child,
 .lm-admin-wide .lm-admin-panel > :first-child > .lm-form-actions:first-child { margin-top: 0; }
 /* The lines' own padding is there for their highlight: moved out of the
    column, so their text starts where the headings do. */
 .lm-admin-wide .lm-admin-panel .lm-setting { width: auto; margin-left: calc(-1 * var(--lm-s4)); margin-right: calc(-1 * var(--lm-s4)); }
+/* Rows are padded less on a TV. */
+[data-form="tv"] .lm-admin-wide .lm-admin-panel .lm-setting { margin-left: calc(-1 * var(--lm-s3)); margin-right: calc(-1 * var(--lm-s3)); }
 /* Up to sixteen pages: close enough together to see them all at once. */
 .lm-admin-wide .lm-section-link { padding-top: 0.55rem; padding-bottom: 0.55rem; }
 [data-form="tv"] .lm-admin-wide .lm-section-link { margin-bottom: 0; padding-top: 0.42rem; padding-bottom: 0.42rem; line-height: 1.4; }
@@ -1953,6 +1963,7 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) bright
 .lm-admin-editor-head { align-items: center; margin-bottom: var(--lm-s3); }
 .lm-admin-editor-head .lm-admin-title { font-size: var(--lm-t-title); }
 .lm-admin-user-section { margin-top: var(--lm-s5); }
+.lm-admin-wide .lm-admin-panel > .lm-admin-user-editor > .lm-admin-user-section:first-child { margin-top: 0; }
 .lm-admin-user-section > .lm-row-title { margin-bottom: var(--lm-s2); }
 .lm-admin-inline-form { display: flex; align-items: flex-end; flex-wrap: wrap; }
 .lm-admin-inline-form .lm-field { flex: 1 1 14rem; max-width: 24rem; margin: 0 var(--lm-s3) var(--lm-s3) 0; }
@@ -2795,11 +2806,6 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) bright
 .lm-arr-panel { max-width: 44rem; margin-bottom: var(--lm-s6); padding-top: var(--lm-s5); border-top: 1px solid var(--lm-line); }
 .lm-arr-panel .lm-row-title { font-size: var(--lm-t-body); }
 .lm-admin-issue[data-level="warning"], .lm-admin-issue[data-level="error"] { color: var(--lm-error); }
-.lm-stats { display: flex; flex-wrap: wrap; }
-.lm-stats-col { flex: 1 1 11rem; margin: 0 var(--lm-s5) var(--lm-s4) 0; }
-.lm-stats-col h3 { margin: 0 0 var(--lm-s2); font-size: var(--lm-t-body); color: var(--lm-text-2); }
-.lm-stats-col ol { margin: 0; padding-left: 1.2rem; }
-.lm-stats-col li { margin-bottom: var(--lm-s1); }
 .lm-check-row { display: flex; align-items: center; padding: var(--lm-s2); border-radius: var(--lm-r-m); cursor: pointer; }
 .lm-check-row:focus { box-shadow: var(--lm-focus-ring); outline: none; }
 .lm-check-row > * + * { margin-left: var(--lm-s2); }
@@ -3132,3 +3138,176 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) bright
 .lm-saver-brand { display: flex; align-items: center; }
 .lm-saver-brand img { width: auto; height: 2.75rem; margin-right: var(--lm-s3); }
 .lm-saver-clock { margin-top: var(--lm-s3); font-size: var(--lm-t-head); font-weight: 500; color: rgba(255, 255, 255, 0.8); font-variant-numeric: tabular-nums; }
+
+/* A plugin's settings (Server > Plugins > Settings). */
+.lm-plugin-head { display: flex; flex-wrap: wrap; align-items: center; margin-bottom: var(--lm-s5); }
+.lm-plugin-head > * { margin-right: var(--lm-s4); }
+.lm-plugin-head h1 { margin: 0 var(--lm-s3) 0 0; min-width: 0; font-size: var(--lm-t-title); font-weight: 650; overflow-wrap: anywhere; }
+/* No room for the version beside the name; the plugin list has it. */
+[data-form="touch"] .lm-plugin-head .lm-hint { display: none; }
+.lm-plugin-head-end { flex: 1 1 auto; margin-right: 0; text-align: right; }
+.lm-plugin-page[data-framed="true"] { max-width: 60rem; }
+/* The page inside reports its own height; until it's drawn there's nothing
+   worth looking at. */
+/* The same color scheme as the page inside, or the browser paints a solid
+   box behind it. */
+.lm-plugin-frame { color-scheme: dark; display: block; width: 100%; height: calc(100vh - 13.5rem - var(--lm-safe-y)); min-height: 24rem; border: 0; background: transparent; opacity: 0; transition: opacity var(--lm-d-med) ease-out; }
+[data-theme="light"] .lm-plugin-frame { color-scheme: light; }
+.lm-plugin-frame[data-shown="true"] { opacity: 1; }
+.lm-plugin-intro { margin: 0 0 var(--lm-s4); }
+.lm-plugin-left-out { margin-top: var(--lm-s5); }
+.lm-plugin-text .lm-field { margin: 0; max-width: 32rem; }
+.lm-plugin-form .lm-setting { width: auto; margin-left: calc(-1 * var(--lm-s4)); margin-right: calc(-1 * var(--lm-s4)); }
+
+/* The Companion plugin's own settings. */
+.lm-mode-list { margin: var(--lm-s4) 0; }
+.lm-mode {
+  display: flex; align-items: center; width: 100%; margin-bottom: var(--lm-s2); padding: var(--lm-s3) var(--lm-s4);
+  border: 1px solid var(--lm-line); border-radius: var(--lm-r-l); text-align: left; cursor: pointer;
+  transition: background-color var(--lm-d-fast) ease-out, border-color var(--lm-d-fast) ease-out;
+}
+.lm-mode:hover, .lm-mode:focus { background: rgba(var(--lm-accent-rgb), 0.08); }
+.lm-mode[data-current="true"] { border-color: var(--lm-accent); background: rgba(var(--lm-accent-rgb), 0.1); }
+.lm-mode-text { flex: 1 1 auto; min-width: 0; }
+.lm-mode-text strong { display: block; font-size: var(--lm-t-body); font-weight: 600; }
+.lm-mode-text .lm-setting-help { display: block; }
+.lm-mode-check { flex: 0 0 1.25rem; margin-left: var(--lm-s3); color: var(--lm-accent); }
+/* Amber on a pale card is hard to see. */
+[data-theme="light"] .lm-mode-check, [data-theme="light"] .lm-service-state .lm-icon, [data-theme="light"] .lm-service-result .lm-icon { color: var(--lm-text); }
+.lm-mode-check .lm-icon { display: block; width: 1.25rem; height: 1.25rem; }
+/* A browser window in miniature: the standard app is plain, Lumara wears the
+   accent color. The bigger one is what opens first. */
+.lm-mode-art { flex: 0 0 4.5rem; display: flex; height: 2.75rem; margin-right: var(--lm-s4); padding: 0.55rem 0.25rem 0.25rem; border-radius: var(--lm-r-s); background: rgba(var(--lm-surface-rgb), 0.95); box-shadow: inset 0 0 0 1px var(--lm-line); }
+.lm-mode-app, .lm-mode-lumara { flex: 1 1 0; border-radius: 0.125rem; }
+.lm-mode-app { background: var(--lm-text-3); opacity: 0.45; }
+.lm-mode-lumara { background: var(--lm-accent); }
+.lm-mode-art[data-mode="companion-mode-off"] .lm-mode-lumara { display: none; }
+.lm-mode-art[data-mode="companion-mode-side"] .lm-mode-app { flex-grow: 2.4; margin-right: 0.2rem; }
+.lm-mode-art[data-mode="companion-mode-replace"] .lm-mode-lumara { flex-grow: 2.4; order: -1; margin-right: 0.2rem; }
+
+.lm-brand-preview { position: relative; max-width: 32rem; margin: var(--lm-s4) 0; border-radius: var(--lm-r-l); overflow: hidden; background: var(--lm-bg) center / cover no-repeat; box-shadow: inset 0 0 0 1px var(--lm-line); }
+.lm-brand-shade { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 15rem; padding: var(--lm-s4); text-align: center; background: rgba(var(--lm-surface-rgb), 0.6); }
+/* Over a picture the words are light on a dark veil in every theme, like the
+   sign-in screen itself. */
+.lm-brand-shade[data-picture="true"] { color: #f4f2ee; background: rgba(8, 9, 12, 0.62); }
+.lm-brand-shade strong { max-width: 100%; font-size: var(--lm-t-title); font-weight: 650; }
+.lm-brand-logo { display: block; max-width: 10rem; max-height: 3.5rem; margin-bottom: var(--lm-s3); object-fit: contain; }
+.lm-brand-message { max-width: 24rem; margin-top: var(--lm-s1); font-size: var(--lm-t-small); overflow-wrap: anywhere; opacity: 0.85; }
+.lm-brand-button { margin-top: var(--lm-s4); padding: var(--lm-s2) var(--lm-s5); border-radius: var(--lm-r-pill); color: #16130d; font-size: var(--lm-t-small); font-weight: 600; }
+.lm-brand-picture { display: flex; flex-wrap: wrap; align-items: center; }
+.lm-brand-picture-text { flex: 1 1 12rem; min-width: 0; margin-right: var(--lm-s4); }
+.lm-brand-picture .lm-form-actions { flex: 0 0 auto; margin: var(--lm-s2) 0; }
+.lm-brand-picture .lm-form-actions .lm-button:last-child { margin-right: 0; }
+.lm-brand-thumb { flex: 0 0 auto; width: 5rem; height: 3rem; margin-right: var(--lm-s4); border-radius: var(--lm-r-s); object-fit: contain; background: rgba(var(--lm-surface-rgb), 0.8); }
+
+.lm-services-title { margin: 0 0 var(--lm-s1); color: var(--lm-text-2); font-size: var(--lm-t-body); font-weight: 600; }
+.lm-service { display: flex; align-items: center; margin: 0 calc(-1 * var(--lm-s4)); padding: var(--lm-s3) var(--lm-s4); border-radius: var(--lm-r-m); cursor: pointer; }
+.lm-service:hover, .lm-service:focus { background: rgba(var(--lm-accent-rgb), 0.1); }
+.lm-service-text { flex: 1 1 auto; min-width: 0; margin-right: var(--lm-s4); }
+.lm-service-text strong { display: block; font-size: var(--lm-t-body); font-weight: 600; }
+.lm-service-text .lm-setting-help { display: block; margin-top: 0.1rem; }
+.lm-service-state { flex: 0 0 auto; display: flex; align-items: center; color: var(--lm-text-3); font-size: var(--lm-t-small); }
+.lm-service-state[data-linked="true"] { color: var(--lm-text); }
+.lm-service-state .lm-icon { width: 1em; height: 1em; margin-right: var(--lm-s1); color: var(--lm-accent); }
+.lm-service > .lm-icon { flex: 0 0 auto; width: 1rem; height: 1rem; margin-left: var(--lm-s3); color: var(--lm-text-3); }
+.lm-dialog .lm-setting-help { margin-left: var(--lm-s2); margin-right: var(--lm-s2); }
+.lm-service-result { display: flex; align-items: center; margin: var(--lm-s3) var(--lm-s2); font-size: var(--lm-t-body); }
+.lm-service-result .lm-icon { flex: 0 0 auto; width: 1.1em; height: 1.1em; margin-right: var(--lm-s2); color: var(--lm-accent); }
+
+/* Now playing. */
+.lm-now-list { margin-top: var(--lm-s4); }
+.lm-now { margin-bottom: var(--lm-s4); padding: var(--lm-s4); border-radius: var(--lm-r-l); background: rgba(var(--lm-surface-rgb), 0.6); }
+.lm-now-main { display: flex; align-items: center; }
+.lm-now-art { position: relative; flex: 0 0 12rem; height: 6.75rem; margin-right: var(--lm-s4); border-radius: var(--lm-r-m); overflow: hidden; }
+.lm-now-art[data-square="true"] { flex-basis: 6.75rem; }
+.lm-now-art .lm-now-picture { width: 100%; height: 100%; padding: 0; }
+.lm-now-paused { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; color: #fff; background: rgba(0, 0, 0, 0.45); }
+.lm-now-paused .lm-icon { width: 1.75rem; height: 1.75rem; }
+.lm-now-text { flex: 1 1 auto; min-width: 0; }
+.lm-now-title { margin: 0; font-size: var(--lm-t-head); font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lm-now-rest { margin: var(--lm-s1) 0 0; color: var(--lm-text-2); font-size: var(--lm-t-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lm-now-text .lm-admin-progress { max-width: none; margin-top: var(--lm-s3); background: rgba(127, 127, 127, 0.28); }
+.lm-now-foot { display: flex; align-items: center; margin-top: var(--lm-s4); }
+.lm-now-avatar { flex: 0 0 auto; width: 2rem; height: 2rem; line-height: 2rem; margin: 0 var(--lm-s3) 0 0; font-size: var(--lm-t-small); }
+.lm-now-who { flex: 1 1 auto; min-width: 0; margin-right: var(--lm-s3); }
+.lm-now-who > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lm-now-who .lm-hint { margin: 0.1rem 0 0; }
+.lm-now-foot .lm-button { flex: 0 0 auto; }
+.lm-now-idle { margin-top: 0; padding: var(--lm-s2) 0; }
+.lm-now-also { margin: var(--lm-s5) 0 var(--lm-s2); }
+.lm-now-known { display: flex; flex-wrap: wrap; margin-top: var(--lm-s4); padding-top: var(--lm-s3); border-top: 1px solid var(--lm-line); }
+.lm-now-known dl { flex: 1 1 15rem; min-width: 0; margin: 0 var(--lm-s5) 0 0; }
+.lm-now-known dl > div { display: flex; padding: 0.15rem 0; font-size: var(--lm-t-small); }
+.lm-now-known dt { flex: 0 0 7.5rem; color: var(--lm-text-3); }
+.lm-now-known dd { flex: 1 1 auto; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+[data-form="touch"] .lm-now-art { flex-basis: 7rem; height: 3.94rem; margin-right: var(--lm-s3); }
+[data-form="touch"] .lm-now-art[data-square="true"] { flex-basis: 3.94rem; }
+[data-form="touch"] .lm-now-known dl { margin-right: 0; flex-basis: 100%; }
+[data-form="touch"] .lm-now-known dl + dl { margin-top: var(--lm-s2); }
+
+/* Viewing history. */
+.lm-watch { margin-top: var(--lm-s7); padding-bottom: var(--lm-s6); }
+.lm-watch-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-bottom: var(--lm-s3); }
+.lm-watch-head .lm-row-title { margin: 0 var(--lm-s4) var(--lm-s2) 0; }
+.lm-watch-body { transition: opacity var(--lm-d-med) ease-out; }
+.lm-watch-body[data-stale="true"] { opacity: 0.45; }
+.lm-watch-body h3 { margin: 0; color: var(--lm-text-2); font-size: var(--lm-t-body); font-weight: 600; }
+.lm-watch-figures { display: flex; flex-wrap: wrap; margin: 0 0 var(--lm-s3); }
+.lm-watch-figures > div { margin: 0 var(--lm-s7) var(--lm-s2) 0; }
+[data-form="touch"] .lm-watch-figures > div { margin-right: var(--lm-s5); }
+.lm-watch-figures > div:last-child { margin-right: 0; }
+.lm-watch-figures dt { color: var(--lm-text-3); font-size: var(--lm-t-small); }
+.lm-watch-figures dd { margin: 0; font-size: var(--lm-t-title); font-weight: 650; }
+.lm-chart { display: block; margin-bottom: var(--lm-s5); }
+.lm-chart-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; margin-bottom: var(--lm-s2); }
+.lm-chart-line { margin: 0; color: var(--lm-text); font-size: var(--lm-t-small); }
+.lm-chart-plot { position: relative; display: flex; align-items: stretch; height: 9rem; padding: 1.1rem 0 0; border-bottom: 1px solid var(--lm-line); border-radius: var(--lm-r-s) var(--lm-r-s) 0 0; }
+/* The height of the tallest bar: a hairline with its number. */
+.lm-chart-plot::before { content: ""; position: absolute; top: 1.1rem; left: 0; right: 0; border-top: 1px solid var(--lm-line); }
+.lm-chart-top { position: absolute; top: 0; left: var(--lm-s1); color: var(--lm-text-3); font-size: var(--lm-t-small); line-height: 1rem; }
+/* The whole column answers to the pointer, not only the bar in it. */
+.lm-chart-day { position: relative; flex: 1 1 0; display: flex; align-items: flex-end; justify-content: center; min-width: 0; }
+.lm-chart-bar { display: block; width: calc(100% - 2px); max-width: 1.5rem; min-height: 2px; border-radius: 4px 4px 0 0; background: var(--lm-accent); opacity: 0.72; transform-origin: bottom; animation: lm-bar-in 420ms var(--lm-ease-move) both; }
+.lm-chart-day[data-picked="true"] { background: rgba(var(--lm-accent-rgb), 0.14); }
+.lm-chart-day[data-picked="true"] .lm-chart-bar { opacity: 1; }
+/* Most accent colors are pale, and hard to see on a pale page: a shade darker
+   there. The picked day shows by its column. */
+[data-theme="light"] .lm-chart-bar, [data-theme="light"] .lm-part[data-part="direct"], [data-theme="light"] .lm-part-dot[data-part="direct"], [data-theme="light"] .lm-rank-fill { opacity: 1; background-image: linear-gradient(rgba(0, 0, 0, 0.24), rgba(0, 0, 0, 0.24)); }
+[data-theme="light"] .lm-chart-day[data-picked="true"] { background: rgba(0, 0, 0, 0.09); }
+.lm-chart-days { display: flex; justify-content: space-between; margin-top: var(--lm-s1); color: var(--lm-text-3); font-size: var(--lm-t-small); }
+@keyframes lm-bar-in { from { transform: scaleY(0); } to { transform: none; } }
+[data-motion="lite"] .lm-chart-bar { animation: none; }
+@media (prefers-reduced-motion: reduce) { .lm-chart-bar { animation: none; } }
+/* Something to read, not to press: a stop for the remote all the same. */
+.lm-watch-still { cursor: default; border-radius: var(--lm-r-m); }
+/* Room between the words and the focus ring, without moving the words. */
+.lm-watch-methods, .lm-rank.lm-watch-still { padding: var(--lm-s3); }
+.lm-watch-methods { margin: 0 calc(-1 * var(--lm-s3)) var(--lm-s4); }
+.lm-rank.lm-watch-still { margin: 0 calc(var(--lm-s4) - var(--lm-s3)) var(--lm-s4); }
+.lm-parts { display: flex; height: 0.5rem; margin: var(--lm-s3) 0; }
+.lm-part { flex: 1 1 0; min-width: 0.25rem; border-radius: var(--lm-r-pill); }
+.lm-part + .lm-part { margin-left: 2px; }
+.lm-part, .lm-part-dot { background: var(--lm-accent); }
+.lm-part[data-part="remuxed"], .lm-part-dot[data-part="remuxed"] { opacity: 0.58; }
+[data-theme="light"] .lm-part[data-part="remuxed"], [data-theme="light"] .lm-part-dot[data-part="remuxed"] { opacity: 1; }
+/* The one that costs the server work gets its own color, not a third amber. */
+.lm-part[data-part="converted"], .lm-part-dot[data-part="converted"] { background: var(--lm-text-3); }
+.lm-parts-key { display: flex; flex-wrap: wrap; font-size: var(--lm-t-small); color: var(--lm-text-2); }
+.lm-part-name { display: flex; align-items: center; margin-right: var(--lm-s5); }
+.lm-part-name strong { margin-left: var(--lm-s2); color: var(--lm-text); font-weight: 600; }
+.lm-part-dot { width: 0.625rem; height: 0.625rem; margin-right: var(--lm-s2); border-radius: 50%; }
+.lm-watch-ranks { display: flex; flex-wrap: wrap; margin: 0 calc(-1 * var(--lm-s4)); }
+.lm-rank { flex: 1 1 18rem; min-width: 0; margin: 0 var(--lm-s4) var(--lm-s5); }
+.lm-watch-body .lm-rank h3 { margin-bottom: var(--lm-s2); }
+.lm-rank-title { display: flex; align-items: center; margin: 0 calc(-1 * var(--lm-s2)); padding: var(--lm-s2); border-radius: var(--lm-r-m); cursor: pointer; }
+.lm-rank-title[role="group"] { cursor: default; }
+.lm-rank-title:hover, .lm-rank-title:focus { background: rgba(var(--lm-accent-rgb), 0.1); }
+.lm-rank-art { flex: 0 0 2.25rem; margin-right: var(--lm-s3); }
+.lm-rank-art .lm-card-art { width: 2.25rem; height: 3.375rem; padding: 0; border-radius: var(--lm-r-s); }
+.lm-rank-art .lm-art-fallback { padding: 0; font-size: var(--lm-t-small); color: var(--lm-text-3); }
+.lm-rank-text { flex: 1 1 auto; min-width: 0; }
+.lm-rank-row { padding: var(--lm-s2) 0; }
+.lm-rank-name { display: block; font-size: var(--lm-t-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lm-rank-count { display: block; margin-top: 0.1rem; color: var(--lm-text-3); font-size: var(--lm-t-small); }
+.lm-rank-track { display: block; height: 0.1875rem; margin-top: 0.3rem; border-radius: var(--lm-r-pill); background: rgba(var(--lm-accent-rgb), 0.14); }
+.lm-rank-fill { display: block; height: 100%; min-width: 0.1875rem; border-radius: var(--lm-r-pill); background: var(--lm-accent); }

@@ -13,7 +13,7 @@ use crate::focus::{FocusManager, Moves, Repeat, use_focus};
 use crate::i18n::t;
 use crate::media::Backdrop;
 use crate::screens::accounts::Accounts;
-use crate::screens::admin::Admin;
+use crate::screens::admin::{Admin, PluginSettings};
 use crate::screens::connect::Connect;
 use crate::screens::details::Details;
 use crate::screens::discover::title::RequestTitle;
@@ -122,6 +122,12 @@ pub enum Route {
         /// Server administration (admins only).
         #[route("/server")]
         Admin {},
+        /// A plugin's settings (admins only).
+        #[route("/server/plugin/:id")]
+        PluginSettings {
+            /// The plugin's id.
+            id: String,
+        },
         /// Discover: titles to request, from Seerr through the Companion plugin.
         #[route("/discover")]
         Discover {},
@@ -492,6 +498,7 @@ fn Shell() -> Element {
             | Route::WhatsNew { .. }
             | Route::UpdateNotes {}
             | Route::Admin {}
+            | Route::PluginSettings { .. }
             | Route::Requests { .. }
             | Route::Settings { .. }
             | Route::Connect {}
@@ -555,6 +562,7 @@ fn Shell() -> Element {
             Route::Settings { .. }
                 | Route::Accounts {}
                 | Route::Admin {}
+                | Route::PluginSettings { .. }
                 | Route::Discover {}
                 | Route::DiscoverAll { .. }
                 | Route::RequestTitle { .. }

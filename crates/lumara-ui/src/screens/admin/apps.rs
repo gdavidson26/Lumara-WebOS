@@ -3,7 +3,7 @@
 //! Seerr account with one-step import, and copying *arr tags now.
 
 use dioxus::prelude::*;
-use lumara_core::requests::{SeerrUserAudit, ServiceHealth, WatchStats};
+use lumara_core::requests::{SeerrUserAudit, ServiceHealth};
 
 use crate::components::Button;
 use crate::focus::Focusable;
@@ -18,7 +18,6 @@ pub(super) fn Apps() -> Element {
     let f = requests.features.read().clone();
     rsx! {
         Health {}
-        Stats {}
         if f.seerr { SeerrAccounts {} }
         Tags {}
     }
@@ -67,40 +66,6 @@ fn HealthCard(health: ServiceHealth) -> Element {
             if let Some(i) = indexers { p { class: "lm-hint", "{i}" } }
             for (n, i) in h.issues.iter().enumerate() {
                 p { key: "{n}", class: "lm-hint lm-admin-issue", "data-level": "{i.level}", "{i.message}" }
-            }
-        }
-    }
-}
-
-#[component]
-fn Stats() -> Element {
-    let conn = use_connection();
-    let stats = use_resource(move || async move { gateway(&conn.server()?).stats().await.ok() });
-    let Some(Some(s)) = stats.read().clone() else {
-        return rsx! {};
-    };
-    let WatchStats {
-        days,
-        movies,
-        series,
-        music,
-        users,
-    } = s;
-    let heading = t("apps.most_watched").replace("{d}", &days.to_string());
-    rsx! {
-        section { class: "lm-admin-list",
-            h2 { class: "lm-row-title", "{heading}" }
-            div { class: "lm-stats",
-                for (label, list) in [("apps.films", movies), ("apps.shows", series), ("apps.music", music), ("apps.people", users)] {
-                    if !list.is_empty() {
-                        div { key: "{label}", class: "lm-stats-col",
-                            h3 { "{t(label)}" }
-                            ol {
-                                for p in list { li { key: "{p.name}", span { "{p.name}" } span { class: "lm-hint lm-tabular", " {p.plays}" } } }
-                            }
-                        }
-                    }
-                }
             }
         }
     }

@@ -1,14 +1,10 @@
 //! The Plugins tab: installed plugins (version, state, update available,
-//! turn off / on, remove, and a link to the plugin's own settings page in the
-//! standard dashboard), plus the catalogue and repositories in `catalog`.
+//! turn off / on, remove, and Settings, which opens `plugin_page`), plus the
+//! catalogue and repositories in `catalog`.
 //!
 //! Jellyfin applies plugin changes at the next restart, so after each change
 //! the shared server facts are reloaded and the Server screen's banner
 //! offers Restart (`AdminCtx::refresh`).
-//!
-//! Plugin settings pages are the plugin's own HTML and script, made for the
-//! standard dashboard, so Lumara links there (`?stock=1`, a new tab) instead
-//! of drawing them. TVs can't open tabs, so the link isn't shown there.
 
 use std::time::Duration;
 
@@ -18,7 +14,9 @@ use lumara_core::admin::plugins::{
 };
 
 use super::catalog::{Catalog, InstallDialog, Repositories};
-use super::{stock_address, use_admin, use_stock_base};
+use super::plugin_page::page_of;
+use super::use_admin;
+use crate::app::Route;
 use crate::components::{Button, Dialog};
 use crate::focus::{FocusManager, Focusable, use_focus};
 use crate::i18n::t;
@@ -349,7 +347,7 @@ fn PluginCard(plugin: InstalledPlugin, onremove: EventHandler<Removing>) -> Elem
     let ctx = use_plugins();
     let admin = use_admin();
     let conn = use_connection();
-    let stock = use_stock_base();
+    let nav = navigator();
     let p = plugin;
     let server_version = admin
         .overview
@@ -367,19 +365,9 @@ fn PluginCard(plugin: InstalledPlugin, onremove: EventHandler<Removing>) -> Elem
         .iter()
         .find(|c| c.guid.eq_ignore_ascii_case(&p.id))
         .cloned();
-    let page = ctx
-        .pages
-        .read()
-        .iter()
-        .find(|pg| pg.plugin_id.eq_ignore_ascii_case(&p.id))
-        .map(|pg| pg.name.clone());
-    let settings_url = match (stock, page) {
-        (Some(base), Some(name)) => Some(stock_address(
-            &base,
-            &format!("configurationpage?name={}", url_component(&name)),
-        )),
-        _ => None,
-    };
+    // A plugin that's off has no settings to read.
+    let settings = (p.status.can_disable() && page_of(&ctx.pages.read(), &p.id).is_some())
+        .then(|| p.id.clone());
     let image = p
         .has_image
         .then(|| {
@@ -387,6 +375,8 @@ fn PluginCard(plugin: InstalledPlugin, onremove: EventHandler<Removing>) -> Elem
                 .and_then(|s| s.plugin_image_url(&p.id, &p.version))
         })
         .flatten();
+    // A picture the server lists but can't send leaves the plain tile.
+    let mut no_picture = use_signal(|| false);
     let (state, label) = status_pill(p.status);
     let mut busy = use_signal(|| false);
     let toggle = {
@@ -425,7 +415,9 @@ fn PluginCard(plugin: InstalledPlugin, onremove: EventHandler<Removing>) -> Elem
     rsx! {
         article { class: "lm-admin-card lm-admin-plugin", role: "listitem",
             div { class: "lm-admin-plugin-art", "aria-hidden": "true",
-                if let Some(src) = image { img { src: "{src}", alt: "", loading: "lazy", decoding: "async" } }
+                if let Some(src) = image.filter(|_| !no_picture()) {
+                    img { src: "{src}", alt: "", loading: "lazy", decoding: "async", onerror: move |_| no_picture.set(true) }
+                }
             }
             div { class: "lm-admin-plugin-body",
                 div { class: "lm-admin-card-head",
@@ -442,10 +434,10 @@ fn PluginCard(plugin: InstalledPlugin, onremove: EventHandler<Removing>) -> Elem
                             aria_label: t("admin.update_named").replace("{name}", &p.name),
                             onactivate: move |_| ctx.ask(pkg.clone()) }
                     }
-                    if let Some(url) = settings_url {
+                    if let Some(id) = settings {
                         Button { id: format!("admin-plugin-settings-{row}"), label: t("admin.plugin_settings").to_string(),
                             aria_label: t("admin.plugin_settings_named").replace("{name}", &p.name),
-                            onactivate: move |_| lumara_platform::hosted::open_in_new_tab(&url) }
+                            onactivate: move |_| { nav.push(Route::PluginSettings { id: id.clone() }); } }
                     }
                     if p.status.can_disable() || p.status.can_enable() {
                         Button { id: format!("admin-plugin-toggle-{row}"), disabled: busy(),
@@ -479,7 +471,7 @@ fn status_pill(s: PluginStatus) -> (&'static str, &'static str) {
 
 /// Percent-encodes a query value the way `encodeURIComponent` does, for the
 /// standard dashboard's `configurationpage?name=` (page names have spaces).
-fn url_component(s: &str) -> String {
+pub(super) fn url_component(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
         match b {

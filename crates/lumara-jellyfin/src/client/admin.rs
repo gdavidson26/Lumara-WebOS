@@ -10,7 +10,7 @@ use lumara_core::admin::{
 };
 use lumara_core::http::{HttpRequest, Transport};
 use lumara_core::playback::Conversion;
-use lumara_core::{CoreError, CoreResult};
+use lumara_core::{CoreError, CoreResult, model::ItemKind};
 use serde::{Deserialize, Serialize};
 
 use super::JellyfinClient;
@@ -232,7 +232,17 @@ impl<T: Transport> JellyfinClient<T> {
 fn session(d: SessionDto) -> LiveSession {
     let now_playing = d.now_playing_item.as_ref().map(|item| {
         let state = d.play_state.as_ref();
+        let media = crate::map::media_item(item);
+        let square_art = matches!(media.kind, ItemKind::Track | ItemKind::Album);
+        // An episode's own picture is its still; a film's is an upright poster.
+        let art = if square_art || media.kind == ItemKind::Episode {
+            media.primary.or(media.thumb).or(media.backdrop)
+        } else {
+            media.thumb.or(media.backdrop).or(media.primary)
+        };
         NowPlaying {
+            art,
+            square_art,
             item_id: item.id.clone(),
             title: now_playing_title(item),
             position: state

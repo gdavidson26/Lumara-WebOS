@@ -829,32 +829,6 @@ pub struct ServiceHealth {
     pub failing_indexers: Vec<String>,
 }
 
-/// A play count.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "PascalCase")]
-pub struct PlayCount {
-    /// Title or person.
-    pub name: String,
-    /// Plays.
-    pub plays: u64,
-}
-
-/// Jellystat's most-watched lists.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "PascalCase", default)]
-pub struct WatchStats {
-    /// Period length in days.
-    pub days: u32,
-    /// Films.
-    pub movies: Vec<PlayCount>,
-    /// Shows.
-    pub series: Vec<PlayCount>,
-    /// Music.
-    pub music: Vec<PlayCount>,
-    /// People.
-    pub users: Vec<PlayCount>,
-}
-
 /// A Jellyfin user next to their Seerr account (admins).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]

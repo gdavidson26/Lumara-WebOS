@@ -101,6 +101,58 @@ pub fn minutes_until(iso: &str) -> Option<i64> {
     }
 }
 
+/// Unix seconds as the server writes a moment ("2026-12-31T22:00:00Z").
+fn iso_utc(unix: i64) -> String {
+    let (y, m, d) = civil_from_days(unix.div_euclid(86_400));
+    let s = unix.rem_euclid(86_400);
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        s / 3600,
+        s / 60 % 60,
+        s % 60
+    )
+}
+
+/// The moment `minutes` from now, as the server writes it.
+pub fn iso_after(minutes: i64) -> String {
+    iso_utc(now_unix() + minutes * 60)
+}
+
+/// Minutes between UTC and this device's clock at a moment given in
+/// milliseconds, as JavaScript counts them (positive west of Greenwich).
+/// UTC where the time zone isn't known (native shells).
+fn zone_offset(ms: f64) -> i64 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let d = js_sys::Date::new(&js_sys::Number::from(ms).into());
+        d.get_timezone_offset() as i64
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = ms;
+        0
+    }
+}
+
+/// A server timestamp as a date-and-time field wants it: this device's own
+/// clock, "2026-12-31T22:00". Empty when it can't be read.
+pub fn to_local_input(iso: &str) -> String {
+    let Some(unix) = lumara_core::admin::tasks::iso_seconds(iso).map(|s| s as i64) else {
+        return String::new();
+    };
+    let local = iso_utc(unix - zone_offset(unix as f64 * 1000.0) * 60);
+    local.get(..16).unwrap_or_default().to_string()
+}
+
+/// The other way around. `None` for an empty or half-filled field.
+pub fn from_local_input(text: &str) -> Option<String> {
+    let wall = lumara_core::admin::tasks::iso_seconds(&format!("{}:00Z", text.get(..16)?))? as i64;
+    // The offset depends on the moment itself, and changes with summer time:
+    // a second look with the first answer settles it.
+    let first = wall + zone_offset(wall as f64 * 1000.0) * 60;
+    Some(iso_utc(wall + zone_offset(first as f64 * 1000.0) * 60))
+}
+
 /// Short local time for a server timestamp (ISO 8601 UTC): "14:05" today,
 /// otherwise "12 Oct 14:05". Falls back to the UTC date and time where the
 /// time zone isn't known (native shells, until Phase 7).
@@ -477,6 +529,18 @@ pub fn runtime(minutes: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn moments_round_trip() {
+        assert_eq!(iso_utc(0), "1970-01-01T00:00:00Z");
+        let iso = "2026-12-31T22:05:00Z";
+        // Tests run without a time zone, so the wall clock is UTC.
+        assert_eq!(to_local_input(iso), "2026-12-31T22:05");
+        assert_eq!(from_local_input("2026-12-31T22:05").as_deref(), Some(iso));
+        assert_eq!(from_local_input(""), None);
+        assert_eq!(from_local_input("2026-12-31"), None);
+        assert_eq!(to_local_input("soon"), "");
+    }
 
     #[test]
     fn civil_round_trips() {

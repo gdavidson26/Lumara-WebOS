@@ -5,7 +5,8 @@
 //! The full admin dashboard adds the submodules: [`system`] (server facts,
 //! storage, log files), [`tasks`] (scheduled tasks), [`plugins`]
 //! (installed plugins, the catalogue and its repositories) and [`accounts`]
-//! (users, devices and API keys).
+//! (users, devices and API keys), [`plugin_settings`] (other plugins' own
+//! settings) and [`companion`] (the Companion plugin's).
 //!
 //! These come from the media server's own API; nothing here goes through
 //! the Companion plugin, so they work on any server. The UI only offers them
@@ -13,8 +14,10 @@
 //! an administrator, and the server enforces that on every call anyway.
 
 pub mod accounts;
+pub mod companion;
 pub mod config;
 pub mod libraries;
+pub mod plugin_settings;
 pub mod plugins;
 pub mod system;
 pub mod tasks;
@@ -53,6 +56,11 @@ pub struct NowPlaying {
     pub method: PlayMethod,
     /// Why the server converts it (server's reason codes), empty for direct play.
     pub reasons: Vec<String>,
+    /// A picture of it: the episode's still, the film's wide picture, or the
+    /// album cover.
+    pub art: Option<crate::model::ImageRef>,
+    /// The picture is square (music).
+    pub square_art: bool,
 }
 
 /// How a session's media reaches the device.

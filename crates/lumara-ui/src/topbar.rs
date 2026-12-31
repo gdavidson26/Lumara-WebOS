@@ -126,7 +126,7 @@ pub fn TopBar(route: Route, kid_locked: bool) -> Element {
                             current: matches!(route, Route::Settings { .. }),
                             onactivate: move |_| { nav.push(Route::Settings { section: "appearance".into() }); } } },
                         _ => rsx! { NavPlace { key: "{place}", id: "nav-admin", icon: Icon::Server, label: t("nav.admin"),
-                            current: matches!(route, Route::Admin {}),
+                            current: matches!(route, Route::Admin {} | Route::PluginSettings { .. }),
                             onactivate: move |_| { nav.push(Route::Admin {}); } } },
                 })}
             }

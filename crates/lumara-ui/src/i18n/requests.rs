@@ -275,11 +275,6 @@ pub(super) const EN: &[(&str, &str)] = &[
     ("apps.indexers_one", "1 indexer, all working"),
     ("apps.indexers", "{n} indexers, all working"),
     ("apps.indexers_failing", "Failing indexers: {list}"),
-    ("apps.most_watched", "Most watched in the last {d} days"),
-    ("apps.films", "Films"),
-    ("apps.shows", "Shows"),
-    ("apps.music", "Music"),
-    ("apps.people", "People"),
     ("apps.seerr_accounts", "Seerr accounts"),
     (
         "apps.seerr_accounts_help",

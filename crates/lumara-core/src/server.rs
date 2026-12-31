@@ -541,6 +541,12 @@ pub trait MediaServer {
         None
     }
 
+    /// Settings of installed plugins (admins). See
+    /// [`crate::admin::plugin_settings`].
+    fn plugin_settings(&self) -> Option<&dyn crate::admin::plugin_settings::PluginSettingsAdmin> {
+        None
+    }
+
     /// Names of the server's user accounts (admin only), so log text can
     /// mask them.
     fn user_names(&self) -> BoxFuture<'_, CoreResult<Vec<String>>> {

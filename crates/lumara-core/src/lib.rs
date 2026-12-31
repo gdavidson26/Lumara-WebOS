@@ -40,6 +40,7 @@ pub mod settings;
 pub mod subtitles;
 pub mod track_name;
 pub mod updates;
+pub mod watching;
 pub use error::{CoreError, CoreResult};
 
 /// Reverse-domain application ID used by every store and package format.

@@ -22,6 +22,7 @@ mod home;
 mod kids;
 mod notices;
 mod player;
+mod plugin_settings;
 #[cfg(feature = "devtools")]
 pub mod pseudo;
 mod requests;
@@ -47,6 +48,7 @@ const CATALOGS: &[&[(&str, &str)]] = &[
     admin::EN,
     accounts::EN,
     server_config::EN,
+    plugin_settings::EN,
     settings_sync::EN,
     updates::EN,
     kids::EN,

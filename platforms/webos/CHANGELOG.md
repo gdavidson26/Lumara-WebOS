@@ -5,6 +5,23 @@ All notable changes to Lumara for LG webOS are documented here. Entries are gene
 highlights from `UNRELEASED.md`. Versions follow [Semantic Versioning](https://semver.org) and
 are tagged `webos-v<version>`.
 
+## 1.1.0 (2026-12-31)
+
+### Features
+
+- **Plugin settings:** Every plugin with settings opens them inside Lumara, from Server > Plugins, instead of sending you to Jellyfin's dashboard. On a TV they're laid out for the remote. Plugins whose settings can't work that way say so.
+- **Companion settings:** The Lumara Companion plugin has its own settings screen in Lumara: the web app, the look of the sign-in screen with a live preview, linked services, requests, household rows and maintenance notices.
+- **Now playing:** With Jellystat linked, Server > Now playing shows what each person has watched lately and how often the title has been played, plus viewing history for the last 7, 30 or 90 days: plays by day, how they played, and the most watched films and shows.
+
+### Improvements
+
+- **Now playing:** Each stream is a card with its picture, progress and device, and people who are only connected are listed below, once per device.
+
+### Fixes
+
+- **Phone layout:** Pages no longer slide a few pixels sideways.
+- **Server on a TV:** The menu's panel ends with the menu, instead of leaving an empty box beside long pages.
+
 ## 1.0.3 (2026-12-31)
 
 ### Features

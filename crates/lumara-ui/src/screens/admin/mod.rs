@@ -9,7 +9,8 @@
 //! - `tasks`: scheduled tasks with live progress, Run now and Stop;
 //! - `logs`: the server's log files, redacted before they're shown;
 //! - `plugins`: installed plugins; `catalog`: the plugin catalogue and its
-//!   repositories;
+//!   repositories; `plugin_page` (a screen of its own): a plugin's settings,
+//!   with `companion` for the Companion plugin's;
 //! - `apps`: the Companion plugin's *arr apps, Seerr accounts and Jellystat
 //!   (only when the plugin manages any);
 //! - `defaults`: the Lumara settings everyone on the server starts with (only
@@ -24,9 +25,9 @@
 //! This module holds the tab bar, the restart-needed banner, the restart /
 //! shut down confirmation and the "discard your changes?" question when
 //! someone switches tabs with an unsaved form, which the tabs share through
-//! [`AdminCtx`]. What Lumara doesn't edit (live TV tuners, branding, task
-//! triggers, plugin settings pages) stays one click away in the standard
-//! Jellyfin dashboard.
+//! [`AdminCtx`]. What Lumara doesn't edit (live TV tuners, Jellyfin's own
+//! branding, task triggers) stays one click away in the standard Jellyfin
+//! dashboard.
 //!
 //! The top bar only shows the entry for admins (`Connection::admin`), and the
 //! server refuses these calls for anyone else, so a non-admin who reaches the
@@ -36,9 +37,11 @@ mod activity;
 mod apps;
 mod backups;
 mod catalog;
+mod companion;
 mod defaults;
 mod devices;
 mod folder_picker;
+mod history;
 mod household;
 mod keys;
 mod libraries;
@@ -46,10 +49,13 @@ mod logs;
 mod networking;
 mod overview;
 mod playback;
+mod plugin_page;
 mod plugins;
 mod sessions;
 mod tasks;
 mod users;
+
+pub use plugin_page::PluginSettings;
 
 use std::time::Duration;
 
@@ -91,6 +97,26 @@ pub(crate) enum Tab {
     /// Watching now and Home list rows (when the server has the plugin).
     Household,
 }
+
+/// The tabs in menu order: focus id, tab and name.
+const TABS: [(&str, Tab, &str); 16] = [
+    ("admin-tab-overview", Tab::Overview, "admin.overview"),
+    ("admin-tab-users", Tab::Users, "admin.users"),
+    ("admin-tab-libraries", Tab::Libraries, "admin.libraries"),
+    ("admin-tab-devices", Tab::Devices, "admin.devices"),
+    ("admin-tab-sessions", Tab::Sessions, "admin.sessions"),
+    ("admin-tab-activity", Tab::Activity, "admin.activity"),
+    ("admin-tab-playback", Tab::Playback, "admin.playback"),
+    ("admin-tab-networking", Tab::Networking, "admin.networking"),
+    ("admin-tab-backups", Tab::Backups, "admin.backups"),
+    ("admin-tab-tasks", Tab::Tasks, "admin.tasks"),
+    ("admin-tab-logs", Tab::Logs, "admin.logs"),
+    ("admin-tab-plugins", Tab::Plugins, "admin.plugins"),
+    ("admin-tab-keys", Tab::Keys, "admin.keys"),
+    ("admin-tab-apps", Tab::Apps, "admin.apps"),
+    ("admin-tab-defaults", Tab::Defaults, "admin.defaults"),
+    ("admin-tab-household", Tab::Household, "admin.household"),
+];
 
 /// Restart or shut down, waiting for the admin to confirm.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -222,13 +248,21 @@ fn NotAdmin() -> Element {
     }
 }
 
-/// The Server screen.
-#[component]
-pub fn Admin() -> Element {
+/// Sets up what the Server screen and a plugin's settings screen share, and
+/// keeps it current: the server facts, and the wait after a restart. Call it
+/// once, at the top of a screen.
+pub(crate) fn use_admin_state() -> AdminCtx {
     let conn = use_connection();
+    let focus = crate::focus::use_focus();
     let ctx = use_context_provider(|| AdminCtx {
         overview: Signal::new(None),
-        tab: Signal::new(Tab::Overview),
+        // Back from a plugin's settings, the tab they were opened from.
+        tab: Signal::new(
+            focus
+                .take_note()
+                .and_then(|open| TABS.iter().find(|(id, _, _)| *id == open))
+                .map_or(Tab::Overview, |(_, tab, _)| *tab),
+        ),
         confirm: Signal::new(None),
         power: Signal::new(None),
         plugins_waiting: Signal::new(false),
@@ -239,15 +273,6 @@ pub fn Admin() -> Element {
         restart_watch: Signal::new(0),
         health: consume_context::<crate::fault::Health>(),
     });
-    let mut tab = ctx.tab;
-    let mut unsaved = ctx.unsaved;
-    let mut pending = ctx.pending_tab;
-    use_initial_focus("admin-tab-overview");
-    // Hooks before the early return (Dioxus requires a fixed hook order).
-    let requests = crate::requests::use_requests();
-    let stock_base = use_stock_base();
-    let focus = crate::focus::use_focus();
-    let app = crate::state::use_app();
     let mut overview = ctx.overview;
     let mut waiting = ctx.plugins_waiting;
     let rev = ctx.rev;
@@ -273,6 +298,34 @@ pub fn Admin() -> Element {
         let Some(server) = conn.server() else { return };
         spawn(follow_restart(ctx, server));
     });
+    ctx
+}
+
+/// The Server screen.
+#[component]
+pub fn Admin() -> Element {
+    let conn = use_connection();
+    let ctx = use_admin_state();
+    let mut tab = ctx.tab;
+    let mut unsaved = ctx.unsaved;
+    let mut pending = ctx.pending_tab;
+    let id_of = |tab: Tab| {
+        TABS.iter()
+            .find(|(_, t, _)| *t == tab)
+            .map(|(id, _, _)| *id)
+    };
+    use_initial_focus(id_of(*tab.peek()).unwrap_or("admin-tab-overview"));
+    // Hooks before the early return (Dioxus requires a fixed hook order).
+    let requests = crate::requests::use_requests();
+    let stock_base = use_stock_base();
+    let focus = crate::focus::use_focus();
+    let app = crate::state::use_app();
+    let keep = focus.clone();
+    use_effect(move || {
+        if let Some(id) = id_of(tab()) {
+            keep.keep(id);
+        }
+    });
     if !*conn.admin.read() {
         return rsx! { NotAdmin {} };
     }
@@ -289,31 +342,14 @@ pub fn Admin() -> Element {
     let plugin = *consume_context::<crate::companion::Companion>()
         .available
         .read();
-    let tabs: Vec<(&str, Tab, &str)> = [
-        ("admin-tab-overview", Tab::Overview, "admin.overview"),
-        ("admin-tab-users", Tab::Users, "admin.users"),
-        ("admin-tab-libraries", Tab::Libraries, "admin.libraries"),
-        ("admin-tab-devices", Tab::Devices, "admin.devices"),
-        ("admin-tab-sessions", Tab::Sessions, "admin.sessions"),
-        ("admin-tab-activity", Tab::Activity, "admin.activity"),
-        ("admin-tab-playback", Tab::Playback, "admin.playback"),
-        ("admin-tab-networking", Tab::Networking, "admin.networking"),
-        ("admin-tab-backups", Tab::Backups, "admin.backups"),
-        ("admin-tab-tasks", Tab::Tasks, "admin.tasks"),
-        ("admin-tab-logs", Tab::Logs, "admin.logs"),
-        ("admin-tab-plugins", Tab::Plugins, "admin.plugins"),
-        ("admin-tab-keys", Tab::Keys, "admin.keys"),
-        ("admin-tab-apps", Tab::Apps, "admin.apps"),
-        ("admin-tab-defaults", Tab::Defaults, "admin.defaults"),
-        ("admin-tab-household", Tab::Household, "admin.household"),
-    ]
-    .into_iter()
-    .filter(|(_, t, _)| {
-        (*t != Tab::Apps || apps)
-            && (*t != Tab::Defaults || defaults)
-            && (*t != Tab::Household || plugin)
-    })
-    .collect();
+    let tabs: Vec<(&str, Tab, &str)> = TABS
+        .into_iter()
+        .filter(|(_, t, _)| {
+            (*t != Tab::Apps || apps)
+                && (*t != Tab::Defaults || defaults)
+                && (*t != Tab::Household || plugin)
+        })
+        .collect();
     // Sixteen pages are a menu at the side, as in Settings; a phone keeps them
     // in a line to swipe through.
     let side = app.form() != crate::form::FormFactor::Touch;

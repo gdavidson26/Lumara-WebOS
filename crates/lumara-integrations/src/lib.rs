@@ -19,13 +19,15 @@
 //! it builds paths and parses the shapes in [`lumara_core::requests`]. Paths
 //! are built by small pure functions so they're unit-tested without a server.
 
+use lumara_core::admin::companion::{Integration, IntegrationEdit, TestResult};
 use lumara_core::http::Method;
 use lumara_core::requests::{
     ArrItemInfo, BrowseOption, CalendarEntry, DiscoverPage, Downloads, IssuePage, NewIssue,
     NewRequest, QuotaInfo, RequestFeatures, RequestPage, SeerrUserAudit, ServerOption,
-    ServiceHealth, TagSyncResult, TitleDetails, WatchStats, WatchlistItem, WriteResult,
+    ServiceHealth, TagSyncResult, TitleDetails, WatchlistItem, WriteResult,
 };
 use lumara_core::server::MediaServer;
+use lumara_core::watching::{NowWatching, WatchOverview};
 use lumara_core::{CoreError, CoreResult};
 use serde::de::DeserializeOwned;
 
@@ -424,9 +426,55 @@ impl<'a> Gateway<'a> {
         self.get("Arr/Health").await
     }
 
-    /// Jellystat's most-watched lists (admins).
-    pub async fn stats(&self) -> CoreResult<WatchStats> {
-        self.get("Arr/Stats").await
+    /// Jellystat's numbers for everything playing right now (admins). A plugin
+    /// from before 1.5 counts as "not linked".
+    pub async fn now_watching(&self) -> CoreResult<NowWatching> {
+        match self.get("Jellystat/NowPlaying").await {
+            Err(CoreError::NoCompanion) => Ok(NowWatching::default()),
+            other => other,
+        }
+    }
+
+    /// The watch history of the last 7, 30 or 90 days from Jellystat (admins).
+    pub async fn watch_overview(&self, days: u32) -> CoreResult<WatchOverview> {
+        match self.get(&format!("Jellystat/Overview?days={days}")).await {
+            Err(CoreError::NoCompanion) => Ok(WatchOverview::default()),
+            other => other,
+        }
+    }
+
+    /// The services the plugin can link to, and which are (admins).
+    pub async fn integrations(&self) -> CoreResult<Vec<Integration>> {
+        self.get("Integrations").await
+    }
+
+    /// Saves a service's address or key; what's `None` stays as it is (admins).
+    pub async fn save_integration(
+        &self,
+        kind: &str,
+        edit: &IntegrationEdit,
+    ) -> CoreResult<Integration> {
+        self.call(
+            Method::Put,
+            &format!("Integrations/{}", enc(kind)),
+            Self::json(edit),
+        )
+        .await
+    }
+
+    /// Forgets a service (admins).
+    pub async fn remove_integration(&self, kind: &str) -> CoreResult<()> {
+        let path = format!("Integrations/{}", enc(kind));
+        self.server
+            .companion_call(Method::Delete, &path, None)
+            .await
+            .map(|_| ())
+    }
+
+    /// Asks the plugin to reach a service with what's saved (admins).
+    pub async fn test_integration(&self, kind: &str) -> CoreResult<TestResult> {
+        let path = format!("Integrations/{}/Test", enc(kind));
+        self.call(Method::Post, &path, None).await
     }
 
     /// Copies the *arr tags now (admins).

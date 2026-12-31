@@ -217,7 +217,7 @@ pub enum Work {
 }
 
 /// A pill button. `primary` uses the accent fill; `disabled` keeps it
-/// focusable (so it can explain itself) but marks it `aria-disabled`.
+/// focusable, dims it, and adds "unavailable" to what screen readers say.
 #[component]
 pub fn Button(
     id: String,
@@ -411,15 +411,20 @@ pub fn ConfirmDialog(
     action: String,
     #[props(default)] danger: bool,
     #[props(default)] busy: bool,
+    /// Starts on the action instead of Cancel, for something that is easy to
+    /// put back and that the person has just asked for.
+    #[props(default)]
+    ready: bool,
     onconfirm: EventHandler<()>,
     onclose: EventHandler<()>,
 ) -> Element {
-    let cancel = format!("{scope}-cancel");
+    let (go, cancel) = (format!("{scope}-go"), format!("{scope}-cancel"));
+    let initial = if ready { go.clone() } else { cancel.clone() };
     rsx! {
-        Dialog { scope: scope.clone(), title, initial: cancel.clone(), onclose: move |_| onclose.call(()),
+        Dialog { scope: scope.clone(), title, initial, onclose: move |_| onclose.call(()),
             p { class: "lm-dialog-text", "{body}" }
             div { class: "lm-form-actions",
-                Button { id: format!("{scope}-go"), group: scope.clone(), danger, primary: !danger, disabled: busy,
+                Button { id: go, group: scope.clone(), danger, primary: !danger, disabled: busy,
                     label: action, onactivate: move |_| onconfirm.call(()) }
                 Button { id: cancel, group: scope.clone(), disabled: busy,
                     label: t("reviews.cancel").to_string(), onactivate: move |_| onclose.call(()) }

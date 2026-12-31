@@ -32,6 +32,10 @@ pub struct CompanionInfo {
     /// (plugin 1.1+).
     #[serde(default)]
     pub household: bool,
+    /// The plugin can run other plugins' settings pages for Lumara Web
+    /// (`/Lumara/PluginPage`, plugin 1.5+).
+    #[serde(default)]
+    pub plugin_pages: bool,
 }
 
 /// Someone in the household watching something (`GET /Lumara/Household`):

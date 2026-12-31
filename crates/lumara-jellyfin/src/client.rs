@@ -23,6 +23,7 @@ mod libraries;
 mod livetv;
 mod manage;
 pub(crate) mod playback;
+mod plugin_settings;
 mod subtitles;
 mod users;
 
@@ -898,6 +899,12 @@ impl<T: Transport> MediaServer for JellyfinClient<T> {
     }
 
     fn config_admin(&self) -> Option<&dyn lumara_core::admin::config::ConfigAdmin> {
+        Some(self)
+    }
+
+    fn plugin_settings(
+        &self,
+    ) -> Option<&dyn lumara_core::admin::plugin_settings::PluginSettingsAdmin> {
         Some(self)
     }
 
