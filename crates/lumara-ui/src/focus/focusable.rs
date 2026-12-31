@@ -112,6 +112,11 @@ pub fn Focusable(
                 if shown.is_some_and(|s| !*s.0.peek()) {
                     return;
                 }
+                // Most of these stop here and never reach the app's own handler,
+                // but someone is there.
+                if let Some(idle) = try_consume_context::<crate::screensaver::Idle>() {
+                    idle.touch();
+                }
                 let key = evt.key().to_string();
                 if let Some(cb) = &onkey
                     && cb.call(key.clone())

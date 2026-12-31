@@ -49,6 +49,7 @@ pub mod notice;
 pub mod notices;
 pub mod pace;
 pub mod pictures;
+pub mod profiles;
 pub mod qr;
 pub mod queue;
 pub mod reading;

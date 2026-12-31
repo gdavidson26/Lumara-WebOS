@@ -36,6 +36,8 @@ pub(super) const EN: &[(&str, &str)] = &[
         "accounts.qc_scanned",
         "The device showing this code will sign in as {name}. Approve it only if the code matches the one on that screen.",
     ),
+    ("accounts.qc_who", "Who is it for?"),
+    ("accounts.qc_approve_as", "Approve as {name}"),
     ("accounts.qc_code", "Code"),
     ("accounts.qc_approve", "Approve"),
     (

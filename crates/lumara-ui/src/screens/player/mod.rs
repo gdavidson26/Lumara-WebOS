@@ -1898,6 +1898,11 @@ fn PlayerScreen(id: String, start: u64) -> Element {
                 },
             }
         }
+        // Beside the player, so a button that ends it never reaches the film.
+        // The element also says "paused" while it's still opening.
+        if app.form() == crate::form::FormFactor::Tv {
+            crate::screensaver::ScreenSaver { busy: !(started() && paused()) }
+        }
     }
 }
 

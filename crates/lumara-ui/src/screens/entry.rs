@@ -114,6 +114,12 @@ fn splash_exit(state: &AppState) -> SplashExit {
 /// a wish to change it.
 static OPENED: AtomicBool = AtomicBool::new(false);
 
+/// Lets the only server open by itself again, after someone signed out: the
+/// next question is who's watching, not where.
+pub fn ask_who_again() {
+    OPENED.store(false, Ordering::Relaxed);
+}
+
 /// The step after a server has answered: its people, or straight to signing
 /// in when it doesn't say who they are.
 pub fn after_server(conn: &Connection) -> Route {

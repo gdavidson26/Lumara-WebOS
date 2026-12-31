@@ -1,10 +1,12 @@
 //! The screen saver: artwork from the person's own libraries when a TV is left
 //! alone, so nothing burns in and the room has something to look at.
 //!
-//! It never starts over a film (the player has a pause screen of its own) or
-//! while the app is out of sight. Any button or a real movement of the pointer
-//! ends it, and that press does nothing else. TVs have a screen saver too and
-//! may start theirs first; Lumara can't tell and doesn't need to.
+//! It never starts while a film plays or while the app is out of sight. A film
+//! that's paused counts as left alone: the player's own pause screen comes
+//! first, but it stands still, so after the chosen time this one covers it. Any
+//! button or a real movement of the pointer ends it, and that press does
+//! nothing else, so the film is still paused underneath. TVs have a screen
+//! saver too and may start theirs first; Lumara can't tell and doesn't need to.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -64,24 +66,26 @@ fn is_due(after: &str, idle_ms: f64) -> bool {
         .is_ok_and(|minutes| idle_ms >= minutes * 60_000.0)
 }
 
-/// Waits for the TV to be left alone and shows the pictures. `playing` keeps
-/// it away while the player is open.
+/// Waits for the TV to be left alone and shows the pictures. The app's shell has
+/// one and so has the player, which isn't inside the shell. `busy`: a film is
+/// opening or playing, which keeps them away.
 #[component]
-pub fn ScreenSaver(playing: bool) -> Element {
+pub fn ScreenSaver(#[props(default)] busy: bool) -> Element {
     let state = use_app();
     let idle = use_context::<Idle>();
     let mut on = use_signal(|| false);
-    let mut busy = use_signal(|| playing);
-    if *busy.peek() != playing {
-        busy.set(playing);
+    let mut running = use_signal(|| busy);
+    if *running.peek() != busy {
+        running.set(busy);
     }
+    let waiting = idle.clone();
     use_future(move || {
-        let idle = idle.clone();
+        let idle = waiting.clone();
         async move {
             loop {
                 crate::time::sleep(CHECK_EVERY).await;
-                // The time spent in the player, or away, doesn't count.
-                if *busy.peek() || !lumara_platform::lifecycle::on_screen() {
+                // The time a film played, or the app was away, doesn't count.
+                if *running.peek() || !lumara_platform::lifecycle::on_screen() {
                     idle.touch();
                 } else if !*on.peek()
                     && is_due(&state.choice("tv.screensaver", "5"), idle.since_ms())
@@ -91,10 +95,26 @@ pub fn ScreenSaver(playing: bool) -> Element {
             }
         }
     });
-    if !on() || playing {
+    // The film goes on by itself (the server's remote control, a connection
+    // that's back): the next pause starts counting from zero.
+    use_effect(move || {
+        if running() && *on.peek() {
+            on.set(false);
+        }
+    });
+    if !on() || busy {
         return rsx! {};
     }
-    rsx! { Pictures { onend: move |_| on.set(false) } }
+    rsx! {
+        Pictures {
+            onend: move |_| {
+                // A click isn't noted anywhere else, and the pictures would be
+                // back within seconds.
+                idle.touch();
+                on.set(false);
+            },
+        }
+    }
 }
 
 /// One title's picture and name.
@@ -268,6 +288,13 @@ fn Pictures(onend: EventHandler<()>) -> Element {
                             img { src: "{logo}", alt: "{p.title}" }
                         } else {
                             span { "{p.title}" }
+                        }
+                    } else {
+                        // Nobody is signed in, or the library is empty: black
+                        // with a clock alone looks like a TV that crashed.
+                        span { class: "lm-saver-brand",
+                            img { src: crate::brand::entry_mark(), alt: "" }
+                            span { "{t(\"app.name\")}" }
                         }
                     }
                     // As old as the picture, which is recent enough.

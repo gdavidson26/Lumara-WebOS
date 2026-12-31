@@ -4,7 +4,9 @@
 //! (`crate::qr`). The code waits here until someone is signed in, then the
 //! Accounts screen opens with it filled in. Nothing is approved by opening the
 //! link: the person still presses Approve, because anyone could send them such
-//! a link, and approving signs the other device in as them.
+//! a link, and approving signs the other device in as them. That is also why
+//! the screen asks who it's for: a phone is usually signed in as one person,
+//! and the TV may be for another.
 
 use dioxus::prelude::*;
 
@@ -33,6 +35,12 @@ impl Approval {
         }
         code
     }
+
+    /// Keeps the code while someone else signs in to approve it: the Accounts
+    /// screen comes back with it afterwards.
+    pub fn keep(mut self, code: String) {
+        self.code.set(Some(code));
+    }
 }
 
 /// Opens the Accounts screen for a waiting code. `ready` is false while a
@@ -43,7 +51,13 @@ pub fn OpenApproval(ready: bool) -> Element {
     let approval = use_context::<Approval>();
     let nav = navigator();
     use_effect(use_reactive!(|ready| {
-        if ready && approval.code.read().is_some() {
+        let waiting = approval.code.read().is_some();
+        // The sign-in screens can be up a moment before `ready` says so.
+        let signing_in = matches!(
+            crate::app::current_route(),
+            Route::SignIn {} | Route::SignInAs {}
+        );
+        if ready && waiting && !signing_in {
             nav.push(Route::Accounts {});
         }
     }));

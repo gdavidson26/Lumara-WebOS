@@ -367,7 +367,8 @@ pub fn App() -> Element {
     let card_titles = state.choice("home.card_titles", "always");
     // When someone last did something, for the screen saver.
     let idle = use_context_provider(crate::screensaver::Idle::default);
-    let (idle_input, idle_keys) = (idle.clone(), idle);
+    let (idle_input, idle_keys) = (idle.clone(), idle.clone());
+    let (idle_text, idle_click) = (idle.clone(), idle);
 
     rsx! {
         style { {CSS} }
@@ -407,6 +408,10 @@ pub fn App() -> Element {
                 focus_keys.note_input(None, false);
                 idle_keys.touch();
             },
+            // A TV's own keyboard types into the field without any key press
+            // reaching the page, and a click needn't come with a movement.
+            oninput: move |_| idle_text.touch(),
+            onclick: move |_| idle_click.touch(),
             Router::<Route> {}
             // Outside the router so music survives every screen change.
             crate::music::MusicElement {}
@@ -750,7 +755,7 @@ fn Shell() -> Element {
                 ShortcutList { onclose: move |_| shortcuts_open.set(false) }
             }
             if state.form() == crate::form::FormFactor::Tv {
-                crate::screensaver::ScreenSaver { playing: matches!(route, Route::Player { .. }) }
+                crate::screensaver::ScreenSaver {}
             }
             if crate::devtools_enabled() && *state.dev_open.read() {
                 crate::dev::DevOverlay {}
@@ -832,7 +837,7 @@ pub(crate) fn go_back() {
 }
 
 /// Returns the current route outside the render body (inside an event handler).
-fn current_route() -> Route {
+pub(crate) fn current_route() -> Route {
     router().current::<Route>()
 }
 

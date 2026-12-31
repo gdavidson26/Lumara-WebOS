@@ -5,6 +5,23 @@ All notable changes to Lumara Web are documented here. Entries are generated at 
 highlights from `UNRELEASED.md`. Versions follow [Semantic Versioning](https://semver.org) and
 are tagged `web-v<version>`.
 
+## 1.2.1 (2026-12-31)
+
+### Features
+
+- **Profiles:** Your name at the top right now opens a menu for changing who's watching. Anyone who has signed in on that device is one press away, without a password and without signing you out.
+
+### Improvements
+
+- **Screen saver:** On TVs it also comes on when a film has been paused for the time you chose. Any button brings the paused film back.
+- **Accounts:** Signing out asks first and says that it takes signing in again to come back. Then Lumara goes straight to "Who's watching?" if the device knows only one server.
+
+### Fixes
+
+- **Screen saver:** The button that ends it no longer brings it back, black, a few seconds later. Typing on the TV's keyboard keeps it away too, and before anyone has signed in it shows the Lumara logo.
+- **Quick Connect:** Scanning a TV's code with a phone that's signed in as someone else no longer signs the TV in as them unnoticed. The phone asks who it's for, and the TV checks that it's the person you picked.
+- **Plugins:** Removing a plugin asks with Remove selected, so pressing OK twice removes it, and the selection then moves to Restart. It used to start on Cancel.
+
 ## 1.2.0 (2026-12-30)
 
 ### Features

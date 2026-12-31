@@ -297,7 +297,8 @@ pub fn Button(
 ///
 /// With `under` (a focus id) it opens as a menu right below that element
 /// instead of in the middle, without a heading and with the page still in
-/// view. Phones show the usual sheet from the bottom.
+/// view. Phones show the usual sheet from the bottom. `end` lines it up with
+/// the element's right edge, for something at the right of the screen.
 #[component]
 pub fn Dialog(
     scope: String,
@@ -307,6 +308,7 @@ pub fn Dialog(
     #[props(default)] initial: Option<String>,
     #[props(default)] wide: bool,
     #[props(default)] under: Option<String>,
+    #[props(default)] end: bool,
     children: Element,
 ) -> Element {
     let focus = crate::focus::use_focus();
@@ -319,7 +321,9 @@ pub fn Dialog(
         if let Some(id) = under {
             spawn(async move {
                 let at = place_focus.place_of(&id).await;
-                spot.set(Some(at.map_or((0.0, 0.0), |r| (r.x, r.y + r.h))));
+                spot.set(Some(at.map_or((0.0, 0.0), |r| {
+                    (if end { r.x + r.w } else { r.x }, r.y + r.h)
+                })));
             });
         }
     });
@@ -345,11 +349,18 @@ pub fn Dialog(
     let (close_focus, close_scope) = (focus.clone(), scope.clone());
     use_drop(move || close_focus.pop_modal(&close_scope));
     let class = match (menu, wide) {
+        (true, _) if end => "lm-dialog lm-dialog-under lm-dialog-under-end lm-glass",
         (true, _) => "lm-dialog lm-dialog-under lm-glass",
         (false, true) => "lm-dialog lm-dialog-wide lm-glass",
         (false, false) => "lm-dialog lm-glass",
     };
-    let place = spot().map(|(x, y)| format!("left: {x:.1}px; top: {y:.1}px;"));
+    let place = spot().map(|(x, y)| {
+        if end {
+            format!("right: calc(100% - {x:.1}px); top: {y:.1}px;")
+        } else {
+            format!("left: {x:.1}px; top: {y:.1}px;")
+        }
+    });
     rsx! {
         div { class: if menu { "lm-dialog-layer lm-dialog-layer-under" } else { "lm-dialog-layer" },
             onkeydown: move |evt: KeyboardEvent| {
@@ -417,6 +428,13 @@ pub fn ConfirmDialog(
     }
 }
 
+/// Someone's initial in a small round badge. Decorative: the name is beside it.
+#[component]
+pub fn Avatar(name: String) -> Element {
+    let initial = name.chars().next().unwrap_or('?').to_uppercase();
+    rsx! { span { class: "lm-avatar", "aria-hidden": "true", "{initial}" } }
+}
+
 /// One row in a dialog's list of actions: an icon (optional, for plain lists
 /// of values) and a label, optionally marked as current (a tick) or
 /// dangerous (delete).
@@ -425,6 +443,9 @@ pub fn DialogAction(
     id: String,
     group: String,
     #[props(default)] icon: Option<Icon>,
+    /// A person's name: their initial shows where the icon would be.
+    #[props(default)]
+    person: Option<String>,
     label: String,
     #[props(default)] detail: Option<String>,
     #[props(default)] checked: bool,
@@ -432,6 +453,9 @@ pub fn DialogAction(
     /// Puts the detail beside the label instead of under it.
     #[props(default)]
     inline: bool,
+    /// What it is outside a menu: "radio" in a list of choices, "button".
+    #[props(default = "menuitem")]
+    role: &'static str,
     onactivate: EventHandler<()>,
 ) -> Element {
     let class = if danger {
@@ -442,9 +466,10 @@ pub fn DialogAction(
         "lm-dialog-action"
     };
     rsx! {
-        Focusable { id, group, class: "{class}", label: label.clone(), current: checked, role: "menuitem",
+        Focusable { id, group, class: "{class}", label: label.clone(), current: checked, role,
             onactivate: move |_| onactivate.call(()),
             if let Some(icon) = icon { span { class: "lm-dialog-action-icon", IconView { icon } } }
+            if let Some(name) = person { span { class: "lm-dialog-action-icon", Avatar { name } } }
             span { class: "lm-dialog-action-text",
                 span { class: "lm-dialog-action-label", "{label}" }
                 if let Some(d) = detail { span { class: "lm-dialog-action-detail", "{d}" } }

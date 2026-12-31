@@ -1,12 +1,15 @@
 //! Accounts: switch between saved sign-ins, add a server or another user on
-//! the current one, sign out.
+//! the current one, sign out. Switching alone is quicker from the menu under
+//! the name in the top bar ([`crate::profiles`]).
 
 use dioxus::prelude::*;
+use lumara_core::error::CoreError;
 
 use crate::app::{Route, use_initial_focus};
-use crate::components::Button;
+use crate::components::{Button, ConfirmDialog, DialogAction};
 use crate::focus::{Focusable, TextField, use_focus};
 use crate::i18n::t;
+use crate::icons::Icon;
 use crate::screens::connect::StandardAppButton;
 use crate::session::use_connection;
 
@@ -20,7 +23,9 @@ fn account_focus_id(a: &crate::session::Account) -> String {
 pub fn Accounts() -> Element {
     let mut conn = use_connection();
     let nav = navigator();
+    let kids = crate::kids::use_kids();
     let mut error = use_signal(|| None::<String>);
+    let mut signing_out = use_signal(|| None::<String>);
     let accounts = conn.accounts.read().clone();
     let active = conn.active.read().clone();
     // On the person who's here: switching is what this screen is for.
@@ -40,10 +45,11 @@ pub fn Accounts() -> Element {
         div { class: "lm-form lm-glass lm-accounts",
             h1 { "{t(\"accounts.title\")}" }
             if let (Some(code), Some(who)) = (scanned.clone(), active.as_ref()) {
-                QuickConnectApprove { code, name: who.user_name.clone() }
+                QuickConnectApprove { code, who: who.clone() }
             }
             if accounts.is_empty() { p { class: "lm-form-intro", "{t(\"accounts.none\")}" } }
-            for a in accounts {
+            // A scanned code is one errand, with its own list of people.
+            for a in accounts.into_iter().filter(|_| !stay) {
                 {
                     let is_active = active.as_ref() == Some(&a);
                     let acc = a.clone();
@@ -54,11 +60,8 @@ pub fn Accounts() -> Element {
                             onactivate: move |_| {
                                 let acc = acc.clone();
                                 spawn(async move {
-                                    match conn.activate(&acc).await {
-                                        // Still approving a scanned code: now as this person.
-                                        Ok(()) if stay => {}
-                                        Ok(()) => { nav.replace(Route::Home {}); }
-                                        Err(e) => error.set(Some(crate::fault::error_text(&e))),
+                                    if let Err(e) = crate::profiles::switch_to(conn, kids, &acc).await {
+                                        error.set(Some(crate::fault::error_text(&e)));
                                     }
                                 });
                             },
@@ -71,9 +74,9 @@ pub fn Accounts() -> Element {
                     }
                 }
             }
-            if let Some(current) = active.clone() { KidProfile { account: current } }
+            if let Some(current) = active.clone().filter(|_| !stay) { KidProfile { account: current } }
             if let Some(e) = error() { p { class: "lm-form-error", role: "alert", "{e}" } }
-            div { class: "lm-form-actions",
+            if !stay { div { class: "lm-form-actions",
                 // Hosted: only this server is reachable, so "add" means another person on it.
                 Button { id: "accounts-add", label: t(if hosted.is_some() { "accounts.add_user" } else { "accounts.add" }).to_string(), primary: accounts_empty,
                     onactivate: move |_| { nav.push(Route::Connect {}); } }
@@ -92,19 +95,14 @@ pub fn Accounts() -> Element {
                             });
                         } }
                 }
-                if active.is_some() {
+                if let Some(current) = active.clone() {
                     Button { id: "accounts-signout", label: t("accounts.sign_out").to_string(),
-                        onactivate: move |_| {
-                            spawn(async move {
-                                conn.sign_out().await;
-                                nav.replace(Route::Home {});
-                            });
-                        } }
+                        onactivate: move |_| signing_out.set(Some(current.user_name.clone())) }
                 }
                 if let Some(server) = hosted {
                     StandardAppButton { server }
                 }
-            }
+            } }
             if active.is_some() && scanned.is_none() { QuickConnectApprove {} }
             // A way out for mouse and touch (Back and Esc work too), at the
             // bottom right where a panel's closing button usually sits.
@@ -115,6 +113,23 @@ pub fn Accounts() -> Element {
                             if nav.can_go_back() { crate::app::go_back(); } else { nav.replace(Route::Home {}); }
                         } }
                 }
+            }
+        }
+        // Signing out is what makes the password necessary again, so it says so.
+        if let Some(name) = signing_out() {
+            ConfirmDialog { scope: "accounts-out", danger: true,
+                title: t("accounts.sign_out_title").replace("{name}", &name),
+                body: t("accounts.sign_out_body").to_string(),
+                action: t("accounts.sign_out").to_string(),
+                onconfirm: move |_| {
+                    signing_out.set(None);
+                    spawn(async move {
+                        conn.sign_out().await;
+                        crate::screens::entry::ask_who_again();
+                        nav.replace(Route::Home {});
+                    });
+                },
+                onclose: move |_| signing_out.set(None),
             }
         }
     }
@@ -176,14 +191,27 @@ fn KidProfile(account: crate::session::Account) -> Element {
 /// its sign-in screen), so it signs in without typing a password there.
 ///
 /// `code` is filled in when the person scanned the other device's QR code;
-/// `name` is then who it will sign in as.
+/// `who` is then the person it will sign in as, with the others to choose from.
 #[component]
-fn QuickConnectApprove(#[props(default)] code: String, #[props(default)] name: String) -> Element {
+fn QuickConnectApprove(
+    #[props(default)] code: String,
+    #[props(default)] who: Option<crate::session::Account>,
+) -> Element {
     let conn = use_connection();
+    let name = who
+        .as_ref()
+        .map(|a| a.user_name.clone())
+        .unwrap_or_default();
     let help = if code.is_empty() {
         t("accounts.qc_help").to_string()
     } else {
         t("accounts.qc_scanned").replace("{name}", &name)
+    };
+    // The button says the name too: it's the last thing read before pressing.
+    let approve_label = if code.is_empty() {
+        t("accounts.qc_approve").to_string()
+    } else {
+        t("accounts.qc_approve_as").replace("{name}", &name)
     };
     let first = !code.is_empty();
     let focus = use_focus();
@@ -226,6 +254,7 @@ fn QuickConnectApprove(#[props(default)] code: String, #[props(default)] name: S
         div { class: "lm-form-section", "data-first": "{first}",
             h2 { "{t(\"accounts.qc_title\")}" }
             p { class: "lm-form-intro", "{help}" }
+            if let Some(who) = who { ApproveAs { who, code } }
             TextField { id: "accounts-qc-code", label: t("accounts.qc_code").to_string(), value: code(), kind: "text".to_string(),
                 autocomplete: "one-time-code".to_string(), maxlength: Some(12),
                 oninput: move |v: String| { code.set(v); status.set(None); }, onsubmit: move |_| approve.call(()) }
@@ -235,9 +264,68 @@ fn QuickConnectApprove(#[props(default)] code: String, #[props(default)] name: S
                 None => rsx! {},
             }
             div { class: "lm-form-actions",
-                Button { id: "accounts-qc-approve", label: t("accounts.qc_approve").to_string(), primary: first, disabled: code().trim().is_empty() || busy(),
+                Button { id: "accounts-qc-approve", label: approve_label, primary: first, disabled: code().trim().is_empty() || busy(),
                     onactivate: move |_| approve.call(()) }
             }
+        }
+    }
+}
+
+/// Who a scanned code signs the other device in as: the people signed in on
+/// this phone, or someone who signs in first and comes back to the code.
+#[component]
+fn ApproveAs(who: crate::session::Account, code: Signal<String>) -> Element {
+    let mut conn = use_connection();
+    let nav = navigator();
+    let approval = use_context::<crate::approve::Approval>();
+    let mut error = use_signal(|| None::<String>);
+    let accounts = conn.accounts.read().clone();
+    let people = accounts
+        .into_iter()
+        .filter(|a| a.server_id == who.server_id);
+    let address = who.server_url.clone();
+    rsx! {
+        div { class: "lm-approve-as", role: "radiogroup", "aria-label": t("accounts.qc_who"),
+            p { class: "lm-field-label", "{t(\"accounts.qc_who\")}" }
+            for a in people {
+                DialogAction { key: "{a.key()}", id: format!("accounts-qc-as-{}", a.user_id), group: "accounts",
+                    role: "radio", person: a.user_name.clone(), label: a.user_name.clone(), checked: a.key() == who.key(),
+                    onactivate: move |_| {
+                        let a = a.clone();
+                        spawn(async move {
+                            error.set(None);
+                            // Without a sign-in left on this phone, theirs comes first.
+                            let failed = match conn.activate(&a).await {
+                                Err(CoreError::Unauthorized) => match conn.ask_for(&a).await {
+                                    Ok(()) => {
+                                        nav.push(Route::SignInAs {});
+                                        approval.keep(code.peek().clone());
+                                        return;
+                                    }
+                                    Err(e) => Some(e),
+                                },
+                                other => other.err(),
+                            };
+                            error.set(failed.map(|e| crate::fault::error_text(&e)));
+                        });
+                    } }
+            }
+            DialogAction { id: "accounts-qc-as-other", group: "accounts", role: "button", icon: Icon::Plus,
+                label: t("entry.someone_else").to_string(),
+                onactivate: move |_| {
+                    let address = address.clone();
+                    spawn(async move {
+                        error.set(None);
+                        match conn.check_known_server(&address).await {
+                            Ok(()) => {
+                                nav.push(crate::screens::entry::after_server(&conn));
+                                approval.keep(code.peek().clone());
+                            }
+                            Err(e) => error.set(Some(crate::fault::error_text(&e))),
+                        }
+                    });
+                } }
+            if let Some(e) = error() { p { class: "lm-form-error", role: "alert", "{e}" } }
         }
     }
 }

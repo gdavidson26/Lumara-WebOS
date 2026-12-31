@@ -74,6 +74,10 @@ pub(super) const EN: &[(&str, &str)] = &[
         "On a phone or computer that's signed in to Jellyfin, open Quick Connect in your user settings and enter this code.",
     ),
     (
+        "signin.qc_as",
+        "On a phone or computer that's signed in to Jellyfin as {name}, open Quick Connect in the user settings and enter this code.",
+    ),
+    (
         "signin.qc_waiting",
         "Waiting for approval. This screen moves on by itself.",
     ),
@@ -81,8 +85,18 @@ pub(super) const EN: &[(&str, &str)] = &[
     ("signin.scan_title", "Scan with your phone"),
     (
         "signin.scan_body",
-        "It opens your server's web page with the code filled in.",
+        "It opens your server's web page with the code filled in. This device signs in as whoever approves it there.",
     ),
+    (
+        "signin.scan_as",
+        "It opens your server's web page with the code filled in. Approve it there as {name}.",
+    ),
+    ("signin.other_title", "{actual} approved the code"),
+    (
+        "signin.other_body",
+        "The phone or computer you used is signed in as {actual}. To sign in as {name} here, switch to {name} on it first, then use a new code.",
+    ),
+    ("signin.other_continue", "Continue as {actual}"),
     (
         "signin.qr_label",
         "QR code that opens Quick Connect in Jellyfin",

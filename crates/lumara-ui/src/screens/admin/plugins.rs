@@ -295,14 +295,19 @@ async fn follow_install(ctx: PluginsCtx, conn: Connection, focus: FocusManager, 
         return;
     }
     installing.set(None);
-    // The Update button is gone now. Restarting is what's left to do, so the
-    // selection goes there, unless it has been moved in the meantime.
+    // The Update button is gone now.
+    on_to_restart(focus, &["admin-plugin-update-", "admin-pkg-"]).await;
+}
+
+/// Restarting is what's left to do after an install or a removal, so the
+/// selection goes there once the banner is up, unless it has been moved off
+/// the button that asked (its id starts with one of `from`) in the meantime.
+async fn on_to_restart(focus: FocusManager, from: &[&str]) {
     for _ in 0..20 {
         crate::time::sleep(Duration::from_millis(100)).await;
         let at = focus.current().unwrap_or_default();
-        let stayed = !focus.current_is_registered()
-            || at.starts_with("admin-plugin-update-")
-            || at.starts_with("admin-pkg-");
+        let stayed =
+            !focus.current_is_registered() || from.iter().any(|start| at.starts_with(start));
         if !stayed || focus.focus("admin-banner-restart") {
             break;
         }
@@ -504,6 +509,7 @@ fn RemoveDialog(target: Removing, onclose: EventHandler<()>) -> Element {
     // The dialog stays open (buttons dimmed) until the server answers, so the
     // task belongs to a component that's still there when it finishes.
     let mut busy = use_signal(|| false);
+    let focus = use_focus();
     let go = {
         let target = target.clone();
         move |_| {
@@ -512,21 +518,36 @@ fn RemoveDialog(target: Removing, onclose: EventHandler<()>) -> Element {
             }
             busy.set(true);
             let target = target.clone();
+            let focus = focus.clone();
             let mut message = ctx.message;
             spawn(async move {
                 let Some(server) = conn.server() else { return };
-                let key = match server.uninstall_plugin(&target.id, &target.version).await {
-                    Ok(()) => "admin.plugin_removed",
-                    Err(_) => "admin.plugin_change_failed",
+                let done = server
+                    .uninstall_plugin(&target.id, &target.version)
+                    .await
+                    .is_ok();
+                let key = if done {
+                    "admin.plugin_removed"
+                } else {
+                    "admin.plugin_change_failed"
                 };
                 message.set(Some(t(key).replace("{name}", &target.name)));
                 ctx.reload_installed();
                 onclose.call(());
+                if done {
+                    // Outlives this question, which has just closed.
+                    dioxus::core::spawn_forever(async move {
+                        on_to_restart(focus, &["admin-plugin-remove-"]).await;
+                    });
+                }
             });
         }
     };
     rsx! {
-        Dialog { scope: "admin-plugin-remove".to_string(), title: title.clone(), initial: "admin-plugin-remove-cancel".to_string(),
+        Dialog { scope: "admin-plugin-remove".to_string(), title: title.clone(),
+            // On Remove, not Cancel (user decision 2026-12-30): it takes two
+            // presses to get here, and a plugin can be installed again.
+            initial: "admin-plugin-remove-go".to_string(),
             onclose: move |_| onclose.call(()),
             p { class: "lm-dialog-text", "{t(\"admin.plugin_remove_body\")}" }
             div { class: "lm-form-actions",

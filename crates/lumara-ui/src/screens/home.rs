@@ -21,7 +21,7 @@ use crate::components::{CardStyle, PlaceholderCard, Row};
 use crate::i18n::{row_label, t};
 use crate::media::{LibraryCard, MediaCard};
 use crate::screens::spotlight::Spotlight;
-use crate::session::{Status, use_connection};
+use crate::session::{Account, Status, use_connection};
 use crate::state::use_app;
 
 /// Cards per home row.
@@ -73,7 +73,15 @@ fn use_rows_shown(arriving: bool, start: usize, first: usize, total: usize) -> u
 pub fn Home() -> Element {
     let conn = use_connection();
     match *conn.status.read() {
-        Status::Ready => rsx! { SignedInHome {} },
+        // Keyed by who's watching: someone else's Home starts from nothing.
+        Status::Ready => {
+            let who = conn.active.read().as_ref().map(Account::key);
+            rsx! {
+                for who in who {
+                    SignedInHome { key: "{who}" }
+                }
+            }
+        }
         Status::Restoring => {
             rsx! { crate::fault::screens::Loading { text: t("home.restoring").to_string() } }
         }

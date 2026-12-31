@@ -226,6 +226,126 @@ try {
       await shot('narrow-menu');
     }),
 
+    // The name at the right changes who's watching. Someone who signed in here
+    // before is one press away, with no password and nobody signed out.
+    run('people', { width: 1920, height: 1080, agent: TV }, async ({ evaluate, until, click, type, menu, focused, ok, up, right, down, back, send, shot, is }) => {
+      const calls = (what) => evaluate(`performance.getEntriesByType('resource').filter(function (e) { return e.name.indexOf('${what}') > 0; }).length`);
+      const name = () => evaluate(`(document.querySelector('.lm-account-name') || {}).innerText || ''`);
+      const home = (who) => until(`${who}'s Home`, `(document.querySelector('.lm-account-name') || {}).innerText === '${who}' && document.querySelectorAll('.lm-row .lm-card').length > 6 && !document.querySelector('.lm-dialog')`);
+      const toName = async () => {
+        for (let i = 0; i < 12 && !/^nav-/.test(await focused()); i++) await up();
+        for (let i = 0; i < 12 && (await focused()) !== 'nav-account'; i++) await right();
+      };
+      const openMenu = async () => {
+        await toName();
+        await ok();
+        await until('the menu', `!!document.querySelector('.lm-dialog-under[data-placed="true"]')`);
+        await sleep(500);
+        return menu();
+      };
+      const rows = () => evaluate(`[].map.call(document.querySelectorAll('.lm-dialog-action'), function (e) { return e.querySelector('.lm-dialog-action-label').innerText + (e.querySelector('.lm-dialog-action-check') ? '*' : ''); }).join()`);
+
+      let m = await openMenu();
+      const chip = await evaluate(`document.querySelector('[data-focus-id="nav-account"]').getBoundingClientRect().right`);
+      is('the menu hangs under the name, inside the screen', inside(m) && m.role === 'menu' && Math.abs(m.right - chip) < 3, `right edge ${Math.round(m.right)}, name ${Math.round(chip)}`);
+      is('alone, it offers someone else', await rows() === 'demo*,Someone else,Manage accounts' && await focused() === 'profile-menu-others', `${await rows()} ${await focused()}`);
+      await back();
+      await sleep(300);
+      is('Back closes only the menu', !(await menu()) && await focused() === 'nav-account' && await name() === 'demo', await focused());
+      await ok();
+      await sleep(500);
+      await ok();
+      await until("Who's watching?", `!!document.querySelector('[data-focus-id="signin-user-user-kids"]')`);
+      await sleep(500);
+      is('it starts on whoever is watching', await focused() === 'signin-user-user-demo', await focused());
+      await shot('people-who');
+      await click('signin-user-user-kids');
+      await until('the sign-in screen', `!!document.querySelector('[data-focus-id="signin-method"]')`);
+      if (await evaluate(`!document.querySelector('[data-focus-id="signin-password"]')`)) await click('signin-method');
+      await type('signin-password', '');
+      await click('signin-submit');
+      await home('kids');
+      const signIns = await calls('AuthenticateByName');
+
+      m = await openMenu();
+      is('both are there now, on the other one', await rows() === 'demo,kids*,Someone else,Manage accounts' && /user-demo$/.test(await focused()), `${await rows()} ${await focused()}`);
+      await shot('people-menu');
+      await ok();
+      await home('demo');
+      await sleep(900);
+      is('one press switches', await calls('AuthenticateByName') === signIns && await calls('Sessions/Logout') === 0, `${await calls('AuthenticateByName')} sign-ins, ${await calls('Sessions/Logout')} sign-outs`);
+      is('on their own Home, with something selected', /^hero-/.test(await focused()), await focused());
+
+      await evaluate(`window.__lumaraGo('/library/lib-shows')`);
+      await until('a library', `document.querySelectorAll('.lm-grid-cell').length > 0`);
+      await sleep(900);
+      await openMenu();
+      await ok();
+      await home('kids');
+      is('from another screen it goes to Home too', await evaluate(`document.querySelectorAll('.lm-grid-cell').length`) === 0, await name());
+
+      await send('Page.reload');
+      await until("Who's watching? after a restart", `!!document.querySelector('[data-focus-id="signin-user-user-demo"]')`);
+      await sleep(500);
+      await click('signin-user-user-demo');
+      await home('demo');
+      is('and still after a restart, without a password', await calls('AuthenticateByName') === 0, `${await calls('AuthenticateByName')} sign-ins`);
+
+      await openMenu();
+      await down();
+      await down();
+      is('Manage accounts is last', await focused() === 'profile-menu-accounts', await focused());
+      await ok();
+      await until('Accounts', `!!document.querySelector('[data-focus-id="accounts-signout"]')`);
+      await click('accounts-signout');
+      await until('the question', `/Sign out demo/.test((document.querySelector('.lm-dialog') || {}).innerText || '')`);
+      await sleep(500);
+      await shot('people-signout');
+      is('signing out asks first', await calls('Sessions/Logout') === 0 && await focused() === 'accounts-out-cancel', await focused());
+      await ok();
+      await sleep(300);
+      is('and Cancel changes nothing', !(await menu()) && await name() === 'demo', await name());
+      await click('accounts-signout');
+      await click('accounts-out-go');
+      await until("Who's watching? after signing out", `!!document.querySelector('[data-focus-id="signin-user-user-kids"]')`);
+      await click('signin-user-user-kids');
+      await home('kids');
+      is('the other one is still signed in', await calls('AuthenticateByName') === 0 && await calls('Sessions/Logout') === 1, `${await calls('AuthenticateByName')} sign-ins, ${await calls('Sessions/Logout')} sign-out`);
+      await openMenu();
+      is('and the one who left is off the menu', await rows() === 'kids*,Someone else,Manage accounts', await rows());
+    }),
+
+    // A plain http page can't keep a sign-in over a reload unless asked to.
+    run('people plain', { width: 1280, height: 720 }, async ({ evaluate, until, click, type, send, is }) => {
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, 'isSecureContext', { value: false });` });
+      await send('Page.reload');
+      await click('signin-user-user-kids');
+      await type('signin-password', '');
+      await click('signin-submit');
+      await until("kids's Home", `(document.querySelector('.lm-account-name') || {}).innerText === 'kids' && document.querySelectorAll('.lm-row .lm-card').length > 6`);
+      await click('nav-account');
+      await click('profile-menu-mock0000000000000000000000000000-user-demo');
+      await until('the sign-in screen', `!!document.querySelector('[data-focus-id="signin-password"]')`);
+      is('a lost sign-in asks for that person', /demo/.test(await evaluate(`document.querySelector('.lm-entry h1').innerText`)) && !(await evaluate(`!!document.querySelector('.lm-dialog')`)), await evaluate(`document.querySelector('.lm-entry h1').innerText`));
+      await type('signin-password', 'demo');
+      await click('signin-submit');
+      await until("demo's Home", `(document.querySelector('.lm-account-name') || {}).innerText === 'demo' && document.querySelectorAll('.lm-row .lm-card').length > 6`);
+      await click('nav-account');
+      await click('profile-menu-mock0000000000000000000000000000-user-kids');
+      await until("kids's Home again", `(document.querySelector('.lm-account-name') || {}).innerText === 'kids' && document.querySelectorAll('.lm-row .lm-card').length > 6`);
+      is('after that, both switch without a password', !(await evaluate(`!!document.querySelector('[data-focus-id="signin-password"]')`)), 'kids');
+    }),
+
+    ...[['people desktop', { width: 1280, height: 720, settings: { version: 1, layers: { global: { 'appearance.theme': { type: 'choice', value: 'light' } } } } }], ['people phone', { width: 375, height: 812, touch: true }]]
+      .map(([kind, about]) => run(kind, about, async ({ click, menu, evaluate, shot, is }) => {
+        await click('nav-account');
+        await sleep(600);
+        const m = await menu();
+        is('the menu is inside the window', inside(m) && m.names.length === 3, `${Math.round(m.left)} to ${Math.round(m.right)} of ${m.wide}: ${m.names.join(', ')}`);
+        is('the page does not scroll sideways', await evaluate(`document.documentElement.scrollWidth <= innerWidth`), 'no');
+        await shot(kind.replace(' ', '-'));
+      })),
+
     // Settings has its menu on the left, and the icon that opens it is at the
     // right: the way in must lead to the menu, and Left must lead back to it.
     run('settings', { width: 1920, height: 1080, agent: TV }, async ({ evaluate, until, click, focused, ok, up, down, left, right, back, shot, is }) => {

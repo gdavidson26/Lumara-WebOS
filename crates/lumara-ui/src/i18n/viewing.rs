@@ -100,7 +100,7 @@ pub(super) const EN: &[(&str, &str)] = &[
     ("settings.tv.screensaver", "Screen saver"),
     (
         "settings.tv.screensaver.help",
-        "Shows artwork from your libraries when nobody has touched the remote for a while. Never during a film. Your TV may start its own first.",
+        "Shows artwork from your libraries when nobody has touched the remote for a while, also when a film is paused. Never while one plays. Your TV may start its own first.",
     ),
     ("settings.tv.screensaver.2", "After 2 minutes"),
     ("settings.tv.screensaver.5", "After 5 minutes"),

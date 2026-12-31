@@ -842,6 +842,71 @@ try {
       is('no more than three pictures at once', seen.mostPictures <= 3, seen.mostPictures);
     }),
 
+    // Over a film: only while it's paused, and the button that ends it does
+    // nothing to the film. The clock is put forward again.
+    run('saver paused', choices({ 'tv.screensaver': '2', 'playback.controls_hide': '3' }), async ({ v, evaluate, until, playing, focused, ok, is, shot, key }) => {
+      const later = () => evaluate(`window.__later += 600000`), on = `!!document.querySelector('.lm-saver')`;
+      const film = () => evaluate(`(function () { var f = ${v}; return { at: f.currentTime, paused: f.paused }; })()`);
+      await evaluate(`(function () { var now = Date.now; window.__later = 0; Date.now = function () { return now() + window.__later; }; window.__lumaraGo('/play/m-bbb/0'); })()`);
+      await playing('film playing');
+      await evaluate(`${v}.loop = true`);
+      await later();
+      await sleep(7000);
+      is('it stays away while the film plays', !(await evaluate(on)) && !(await film()).paused, 'over a playing film');
+      await ok();
+      await until('the pause', `${v}.paused`, 3000);
+      await until('the pause screen', `!!document.querySelector('.lm-pause-screen')`, 9000);
+      is('the pause screen comes first', !(await evaluate(on)), 'straight to the screen saver');
+      const before = await focused();
+      await later();
+      await until('the screen saver', `(function () { var p = document.querySelector('.lm-saver-picture[data-state="active"]'); return !!p && p.complete && p.naturalWidth > 0; })()`, 12000);
+      await sleep(2500);
+      await shot('screen-saver-paused');
+      is('it covers the player, paused long enough', await evaluate(`(function () { var top = document.elementFromPoint(innerWidth / 2, innerHeight / 2); return !!top.closest('.lm-saver, .lm-saver-catch'); })()`), 'something on top of it');
+      const there = await film();
+      await ok();
+      await sleep(400);
+      const back = await film();
+      is('OK only ends it: the film is still paused in its place', !(await evaluate(on)) && back.paused && back.at === there.at, JSON.stringify([there, back]));
+      is('with the same button selected', await focused() === before, `${before}, then ${await focused()}`);
+      await sleep(7000);
+      is('and it waits the full time again', !(await evaluate(on)), 'back within seconds');
+      await later();
+      await until('the screen saver again', on, 9000);
+      // Play from another device.
+      await evaluate(`${v}.play()`);
+      await until('the film', `!(${on}) && !${v}.paused`, 4000);
+      await sleep(400);
+      is('a film that goes on by itself ends it too', await focused() === before, await focused());
+      await key(19);
+      is('the buttons work as before', (await film()).paused, 'Pause did nothing');
+      await sleep(6500);
+      is('a new pause counts from zero', !(await evaluate(on)), 'straight back');
+    }),
+
+    // A TV's keyboard is open over a text field: the letters it types arrive
+    // without a key press, and the button that ends the screen saver has to count.
+    run('saver typing', choices({ 'tv.screensaver': '2' }), async ({ evaluate, until, click, focused, key, ok, is }) => {
+      const on = `!!document.querySelector('.lm-saver')`;
+      const text = () => evaluate(`document.querySelector('[data-focus-id="search-input"]').value`);
+      await until('Home', `!!document.querySelector('.lm-hero-layer[data-state="active"] img')`);
+      await evaluate(`(function () { var now = Date.now; window.__later = 0; Date.now = function () { return now() + window.__later; }; window.__lumaraGo('/search'); })()`);
+      await click('search-input');
+      await evaluate(`(function () { document.querySelector('[data-focus-id="search-input"]').focus(); window.__later += 600000; document.execCommand('insertText', false, 'su'); })()`);
+      await sleep(6500);
+      is('typing on the TV keyboard keeps it away', !(await evaluate(on)) && await text() === 'su', await text());
+      for (const [name, press] of [['OK', ok], ['Down', () => key(40)], ['Back', () => key(461)]]) {
+        await evaluate(`window.__later += 600000`);
+        await until('the screen saver', on, 9000);
+        await sleep(500);
+        await press();
+        await sleep(300);
+        is(`${name} ends it, back in the field`, !(await evaluate(on)) && await focused() === 'search-input' && await text() === 'su', `${await focused()} "${await text()}"`);
+        await sleep(6500);
+        is(`and after ${name} it stays away`, !(await evaluate(on)), 'back within seconds');
+      }
+    }),
+
     // One lost request must not leave the screen black until someone comes.
     run('saver retry', choices({ 'tv.screensaver': '2' }), async ({ evaluate, until, is }) => {
       await until('Home', `!!document.querySelector('.lm-hero-layer[data-state="active"] img')`);

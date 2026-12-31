@@ -54,9 +54,11 @@ pub fn SignIn() -> Element {
         pending
             .as_ref()
             .and_then(|p| {
-                // Whoever used this device last, if it's asking at start-up.
-                let last = conn.last.peek();
-                let used_last = |p: &&Profile| p.saved.is_some() && p.saved == *last;
+                // Whoever is watching now, or used this device last if it's
+                // asking at start-up.
+                let active = conn.active.peek().clone();
+                let last = active.or_else(|| conn.last.peek().clone());
+                let used_last = |p: &&Profile| p.saved.is_some() && p.saved == last;
                 let mut shown = p
                     .profiles
                     .iter()

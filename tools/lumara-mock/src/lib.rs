@@ -47,7 +47,9 @@ pub const SERVER_ID: &str = "mock0000000000000000000000000000";
 #[derive(Default)]
 struct Inner {
     tokens: HashMap<String, (String, String)>, // token -> (user id, user name)
-    quick: HashMap<String, (String, Instant, bool)>, // secret -> (code, created, approved)
+    signed_in: HashMap<(String, String), String>, // (device, user id) -> token
+    // secret -> (code, created, who approved it: id and name)
+    quick: HashMap<String, (String, Instant, Option<Who>)>,
     counter: u64,
 }
 
@@ -93,13 +95,22 @@ impl MockState {
             .contains_key(token)
     }
 
-    fn issue(&self, user_id: &str, user_name: &str) -> Value {
+    /// Signs someone in. Like Jellyfin, that ends the same person's earlier
+    /// sign-in on the same device.
+    fn issue(&self, headers: &HeaderMap, user_id: &str, user_name: &str) -> Value {
         let token = self.next_id("tok");
-        self.inner
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .tokens
+        let device = headers
+            .get(header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.split("DeviceId=\"").nth(1)?.split('"').next())
+            .unwrap_or_default();
+        let mut i = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        i.tokens
             .insert(token.clone(), (user_id.to_string(), user_name.to_string()));
+        let place = (device.to_string(), user_id.to_string());
+        if let Some(earlier) = i.signed_in.insert(place, token.clone()) {
+            i.tokens.remove(&earlier);
+        }
         json!({ "User": { "Id": user_id, "Name": user_name }, "AccessToken": token, "ServerId": SERVER_ID })
     }
 }
@@ -125,6 +136,7 @@ pub fn router(options: MockOptions) -> Router {
         .route("/QuickConnect/Enabled", get(|| async { Json(true) }))
         .route("/QuickConnect/Initiate", post(qc_initiate))
         .route("/QuickConnect/Connect", get(qc_connect))
+        .route("/QuickConnect/Authorize", post(qc_authorize))
         .route("/Users/AuthenticateWithQuickConnect", post(qc_auth))
         .route("/Mock/QuickConnect/Approve", post(qc_approve))
         .route("/Sessions/Logout", post(logout))
@@ -181,11 +193,15 @@ async fn public_users(State(s): State<MockState>) -> Json<Value> {
     ]))
 }
 
-async fn auth_by_name(State(s): State<MockState>, Json(b): Json<AuthBody>) -> Response {
+async fn auth_by_name(
+    State(s): State<MockState>,
+    headers: HeaderMap,
+    Json(b): Json<AuthBody>,
+) -> Response {
     delay(&s).await;
     match (b.username.to_lowercase().as_str(), b.pw.as_str()) {
-        ("demo", "demo") => Json(s.issue("user-demo", "demo")).into_response(),
-        ("kids", "") => Json(s.issue("user-kids", "kids")).into_response(),
+        ("demo", "demo") => Json(s.issue(&headers, "user-demo", "demo")).into_response(),
+        ("kids", "") => Json(s.issue(&headers, "user-kids", "kids")).into_response(),
         _ => unauthorized(),
     }
 }
@@ -202,25 +218,34 @@ async fn qc_initiate(State(s): State<MockState>) -> Json<Value> {
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .quick
-        .insert(secret.clone(), (code.clone(), Instant::now(), false));
+        .insert(secret.clone(), (code.clone(), Instant::now(), None));
     Json(json!({ "Secret": secret, "Code": code, "Authenticated": false }))
 }
+
+/// A user's id and name.
+type Who = (String, String);
 
 #[derive(Deserialize)]
 struct SecretQuery {
     secret: String,
 }
 
-fn qc_approved(s: &MockState, secret: &str) -> Option<bool> {
+/// Who approved the code; `None` inside while nobody has. By itself it's demo.
+fn qc_approved(s: &MockState, secret: &str) -> Option<Option<Who>> {
     let i = s.inner.lock().unwrap_or_else(|p| p.into_inner());
-    i.quick
-        .get(secret)
-        .map(|(_, created, approved)| *approved || created.elapsed() >= QUICK_CONNECT_DELAY)
+    i.quick.get(secret).map(|(_, created, approved)| {
+        let late = created.elapsed() >= QUICK_CONNECT_DELAY;
+        approved
+            .clone()
+            .or_else(|| late.then(|| ("user-demo".into(), "demo".into())))
+    })
 }
 
 async fn qc_connect(State(s): State<MockState>, Query(q): Query<SecretQuery>) -> Response {
     match qc_approved(&s, &q.secret) {
-        Some(ok) => Json(json!({ "Secret": q.secret, "Authenticated": ok })).into_response(),
+        Some(ok) => {
+            Json(json!({ "Secret": q.secret, "Authenticated": ok.is_some() })).into_response()
+        }
         None => StatusCode::NOT_FOUND.into_response(),
     }
 }
@@ -231,9 +256,13 @@ struct SecretBody {
     secret: String,
 }
 
-async fn qc_auth(State(s): State<MockState>, Json(b): Json<SecretBody>) -> Response {
+async fn qc_auth(
+    State(s): State<MockState>,
+    headers: HeaderMap,
+    Json(b): Json<SecretBody>,
+) -> Response {
     match qc_approved(&s, &b.secret) {
-        Some(true) => Json(s.issue("user-demo", "demo")).into_response(),
+        Some(Some((id, name))) => Json(s.issue(&headers, &id, &name)).into_response(),
         _ => unauthorized(),
     }
 }
@@ -247,11 +276,31 @@ async fn qc_approve(State(s): State<MockState>, Query(q): Query<CodeQuery>) -> S
     let mut i = s.inner.lock().unwrap_or_else(|p| p.into_inner());
     for (code, _, approved) in i.quick.values_mut() {
         if *code == q.code {
-            *approved = true;
+            *approved = Some(("user-demo".into(), "demo".into()));
             return StatusCode::NO_CONTENT;
         }
     }
     StatusCode::NOT_FOUND
+}
+
+/// Jellyfin's own approval: the code signs in the person it names.
+async fn qc_authorize(State(s): State<MockState>, Query(q): Query<AuthorizeQuery>) -> Response {
+    let name = q.user_id.trim_start_matches("user-").to_string();
+    let mut i = s.inner.lock().unwrap_or_else(|p| p.into_inner());
+    for (code, _, approved) in i.quick.values_mut() {
+        if *code == q.code {
+            *approved = Some((q.user_id, name));
+            return Json(true).into_response();
+        }
+    }
+    StatusCode::NOT_FOUND.into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AuthorizeQuery {
+    code: String,
+    user_id: String,
 }
 
 async fn logout(State(s): State<MockState>, headers: HeaderMap) -> StatusCode {

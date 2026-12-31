@@ -1,18 +1,20 @@
 //! The two ways to prove who you are, shared by the sign-in screen and the
 //! "sign in again" sheet (`crate::fault::screens::SignInAgain`).
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use dioxus::prelude::*;
 use lumara_core::CoreError;
-use lumara_core::model::QuickConnectCode;
+use lumara_core::model::{QuickConnectCode, Session};
 use lumara_core::server::MediaServer;
 
 use crate::app::go_home;
 use crate::components::Button;
-use crate::focus::{Focusable, TextField};
+use crate::focus::{Focusable, TextField, use_focus};
 use crate::i18n::t;
-use crate::session::use_connection;
+use crate::session::{same_id, use_connection};
 use crate::state::use_app;
 
 /// The sign-in screen's "Keep me signed in" choice, shared with its panels.
@@ -140,56 +142,146 @@ pub(crate) fn QuickConnectPanel(
     let mut code = use_signal(|| None::<QuickConnectCode>);
     let mut error = use_signal(|| None::<String>);
     let remember = use_hook(try_consume_context::<RememberChoice>);
+    // Who this is meant to sign in. The server signs in whoever approves the
+    // code, and the phone that scans it may well be someone else's.
+    let meant = use_hook(|| {
+        if stay {
+            let active = conn.active.peek();
+            active
+                .as_ref()
+                .map(|a| (a.user_id.clone(), a.user_name.clone()))
+        } else {
+            let chosen = conn.chosen.peek();
+            chosen.as_ref().map(|p| (p.id.clone(), p.name.clone()))
+        }
+    });
+    let meant_id = meant.as_ref().map(|(id, _)| id.clone());
+    let meant_name = meant.map(|(_, name)| name);
+    // The sign-in of someone else who approved it, until it's decided what to
+    // do with it, and their name. Leaving the screen gives it back.
+    let held = use_hook(|| Rc::new(RefCell::new(None::<Session>)));
+    let mut other = use_signal(|| None::<String>);
+    let left = held.clone();
+    use_drop(move || {
+        if let Some(session) = left.take() {
+            dioxus::core::spawn_forever(conn.decline_sign_in(session));
+        }
+    });
+    let focus = use_focus();
 
     // Start a code when the panel opens, then poll every 3 seconds until it's
     // approved. Leaving the screen drops the task and stops polling.
-    let mut asking = use_future(move || async move {
-        code.set(None);
-        error.set(None);
-        let client = match conn.pending_client() {
-            Ok(c) => c,
-            Err(e) => {
-                error.set(Some(crate::fault::error_text(&e)));
-                return;
-            }
-        };
-        let started = match client.quick_connect_start().await {
-            Ok(c) => c,
-            Err(e) => {
-                error.set(Some(crate::fault::error_text(&e)));
-                if matches!(e, CoreError::QuickConnectDisabled)
-                    && let Some(h) = onunavailable
-                {
-                    h.call(());
+    let holding = held.clone();
+    let mut asking = use_future(move || {
+        let (held, meant_id, focus) = (holding.clone(), meant_id.clone(), focus.clone());
+        async move {
+            code.set(None);
+            error.set(None);
+            other.set(None);
+            let client = match conn.pending_client() {
+                Ok(c) => c,
+                Err(e) => {
+                    error.set(Some(crate::fault::error_text(&e)));
+                    return;
                 }
-                return;
-            }
-        };
-        code.set(Some(started.clone()));
-        loop {
-            crate::time::sleep(Duration::from_secs(3)).await;
-            match client.quick_connect_poll(&started).await {
-                Ok(Some(session)) => {
-                    match conn
-                        .complete_sign_in(session, RememberChoice::get(remember))
-                        .await
+            };
+            let started = match client.quick_connect_start().await {
+                Ok(c) => c,
+                Err(e) => {
+                    error.set(Some(crate::fault::error_text(&e)));
+                    if matches!(e, CoreError::QuickConnectDisabled)
+                        && let Some(h) = onunavailable
                     {
-                        Ok(()) if stay => {}
-                        Ok(()) => go_home(),
-                        Err(e) => error.set(Some(crate::fault::error_text(&e))),
+                        h.call(());
                     }
                     return;
                 }
-                Ok(None) => {}
-                Err(e) => {
-                    // Usually an expired code: "New code" asks for another.
-                    code.set(None);
-                    error.set(Some(crate::fault::error_text(&e)));
-                    return;
+            };
+            code.set(Some(started.clone()));
+            loop {
+                crate::time::sleep(Duration::from_secs(3)).await;
+                match client.quick_connect_poll(&started).await {
+                    Ok(Some(session))
+                        if meant_id
+                            .as_ref()
+                            .is_some_and(|id| !same_id(id, &session.user_id)) =>
+                    {
+                        code.set(None);
+                        other.set(Some(session.user_name.clone()));
+                        held.replace(Some(session));
+                        crate::time::sleep(Duration::from_millis(32)).await;
+                        focus.focus("signin-new-code");
+                        return;
+                    }
+                    Ok(Some(session)) => {
+                        match conn
+                            .complete_sign_in(session, RememberChoice::get(remember))
+                            .await
+                        {
+                            Ok(()) if stay => {}
+                            Ok(()) => go_home(),
+                            Err(e) => error.set(Some(crate::fault::error_text(&e))),
+                        }
+                        return;
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        // Usually an expired code: "New code" asks for another.
+                        code.set(None);
+                        error.set(Some(crate::fault::error_text(&e)));
+                        return;
+                    }
                 }
             }
         }
     });
+
+    if let (Some(actual), Some(name)) = (other(), meant_name.clone()) {
+        let fill = |text: &str| text.replace("{actual}", &actual).replace("{name}", &name);
+        let (declined, kept) = (held.clone(), held);
+        return rsx! {
+            div { class: if full { "lm-entry-code lm-entry-code-alone" }, role: "alert",
+                h2 { "{fill(t(\"signin.other_title\"))}" }
+                p { class: if !full { "lm-form-intro" }, "{fill(t(\"signin.other_body\"))}" }
+            }
+            if let Some(e) = error() { p { class: "lm-form-error", role: "alert", "{e}" } }
+            div { class: if full { "lm-entry-actions" } else { "lm-form-actions" },
+                Button { id: "signin-new-code", primary: true, label: t("signin.new_code").to_string(),
+                    onactivate: move |_| {
+                        let session = declined.take();
+                        spawn(async move {
+                            if let Some(session) = session {
+                                conn.decline_sign_in(session).await;
+                            }
+                            asking.restart();
+                        });
+                    } }
+                Button { id: "signin-as-other", label: fill(t("signin.other_continue")),
+                    onactivate: move |_| {
+                        let Some(session) = kept.take() else { return };
+                        spawn(async move {
+                            match conn.complete_sign_in(session, RememberChoice::get(remember)).await {
+                                Ok(()) => go_home(),
+                                Err(e) => error.set(Some(crate::fault::error_text(&e))),
+                            }
+                        });
+                    } }
+                {children}
+            }
+        };
+    }
+
+    // Both ways say who has to approve it, when that's known.
+    let (scan_body, type_body) = match &meant_name {
+        Some(name) => (
+            t("signin.scan_as").replace("{name}", name),
+            t("signin.qc_as").replace("{name}", name),
+        ),
+        None => (
+            t("signin.scan_body").to_string(),
+            t("signin.qc_body").to_string(),
+        ),
+    };
 
     let digits = code().map(|c| c.code);
     let failed = error();
@@ -201,7 +293,7 @@ pub(crate) fn QuickConnectPanel(
 
     if !full {
         return rsx! {
-            p { class: "lm-form-intro", "{t(\"signin.qc_body\")}" }
+            p { class: "lm-form-intro", "{type_body}" }
             CodeDigits { digits }
             if let Some(e) = failed {
                 p { class: "lm-form-error", role: "alert", "{e}" }
@@ -229,14 +321,14 @@ pub(crate) fn QuickConnectPanel(
                 }
                 div { class: "lm-entry-code",
                     h2 { "{t(\"signin.scan_title\")}" }
-                    p { "{t(\"signin.scan_body\")}" }
+                    p { "{scan_body}" }
                     h2 { "{t(\"signin.or_code\")}" }
                     CodeDigits { digits }
                     p { class: "lm-field-hint", "{t(\"signin.where_code\")}" }
                 }
             } else {
                 div { class: "lm-entry-code lm-entry-code-alone",
-                    p { "{t(\"signin.qc_body\")}" }
+                    p { "{type_body}" }
                     CodeDigits { digits }
                 }
             }

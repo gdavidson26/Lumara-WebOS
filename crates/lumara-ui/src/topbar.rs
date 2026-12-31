@@ -7,6 +7,8 @@
 //! view. Library opens a menu of the server's libraries under itself, so any of
 //! them is two presses away from every screen. Random suggests something to
 //! watch. Settings > Navigation decides which places are there, and their order.
+//! The name at the right opens the menu for changing who's watching
+//! ([`crate::profiles`]).
 
 use std::time::Duration;
 
@@ -14,7 +16,7 @@ use dioxus::prelude::*;
 use lumara_core::model::LibraryKind;
 
 use crate::app::Route;
-use crate::components::{Button, Dialog, DialogAction};
+use crate::components::{Avatar, Button, Dialog, DialogAction};
 use crate::focus::{Focusable, use_focus};
 use crate::form::FormFactor;
 use crate::i18n::t;
@@ -39,6 +41,7 @@ pub fn TopBar(route: Route, kid_locked: bool) -> Element {
     let requests = crate::requests::use_requests();
     let mut libraries_open = use_signal(|| false);
     let mut random_open = use_signal(|| false);
+    let mut profiles_open = use_signal(|| false);
 
     let signed_in = conn.active.read().clone();
     let person = signed_in.is_some();
@@ -49,6 +52,13 @@ pub fn TopBar(route: Route, kid_locked: bool) -> Element {
         crate::screens::requests::Tab::first(&features).filter(|_| person && !kid_locked);
 
     let on_accounts = matches!(route, Route::Accounts {});
+    // A locked kid profile goes to the Accounts screen, which asks for the PIN.
+    let switches = person && !kid_locked && !on_accounts;
+    let account_label = match &signed_in {
+        Some(a) if switches => t("profiles.chip").replace("{name}", &a.user_name),
+        _ => t("accounts.title").to_string(),
+    };
+    let watching = signed_in.clone();
     let library = match &route {
         Route::Library { id } => Some(id.clone()),
         _ => None,
@@ -128,17 +138,20 @@ pub fn TopBar(route: Route, kid_locked: bool) -> Element {
                     group: "nav".to_string(),
                     class: "lm-nav-item lm-account-chip",
                     current: on_accounts,
-                    label: t("accounts.title").to_string(),
+                    label: account_label,
+                    menu_open: switches.then_some(profiles_open()),
                     // A toggle: on the Accounts screen it goes back to where you were.
                     onactivate: move |_| {
                         if on_accounts {
                             if nav.can_go_back() { crate::app::go_back(); } else { nav.replace(Route::Home {}); }
+                        } else if switches {
+                            profiles_open.set(true);
                         } else {
                             nav.push(Route::Accounts {});
                         }
                     },
                     match signed_in {
-                        Some(a) => rsx! { span { class: "lm-avatar", "aria-hidden": "true", "{a.user_name.chars().next().unwrap_or('?').to_uppercase()}" } span { class: "lm-account-name", "{a.user_name}" } },
+                        Some(a) => rsx! { Avatar { name: a.user_name.clone() } span { class: "lm-account-name", "{a.user_name}" } },
                         None => rsx! { span { class: "lm-account-signin", "{t(\"accounts.sign_in\")}" } },
                     }
                 }
@@ -146,6 +159,9 @@ pub fn TopBar(route: Route, kid_locked: bool) -> Element {
         }
         if libraries_open() && person {
             LibraryMenu { current: library, onclose: move |_| libraries_open.set(false) }
+        }
+        if let Some(active) = watching.filter(|_| profiles_open()) {
+            crate::profiles::ProfileMenu { active, onclose: move |_| profiles_open.set(false) }
         }
         if random_open() && person {
             PickDialog { query: home_query(), onclose: move |_| random_open.set(false) }

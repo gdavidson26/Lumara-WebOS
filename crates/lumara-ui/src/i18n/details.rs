@@ -36,6 +36,15 @@ pub(super) const EN: &[(&str, &str)] = &[
     ("accounts.add_user", "Sign in as someone else"),
     ("accounts.add_user_on", "Add a user on {server}"),
     ("accounts.sign_out", "Sign out"),
+    ("accounts.sign_out_title", "Sign out {name}?"),
+    (
+        "accounts.sign_out_body",
+        "This device forgets the sign-in and what Lumara learned here, so coming back means signing in again. To let someone else watch, switch profiles instead.",
+    ),
+    // The menu under the name in the top bar
+    ("profiles.menu", "Switch profile"),
+    ("profiles.chip", "{name}, switch profile"),
+    ("profiles.manage", "Manage accounts"),
     ("accounts.sign_in", "Sign in"),
     // Ratings and availability (Companion plugin, MDBList/TMDB)
     ("ratings.title", "Ratings"),

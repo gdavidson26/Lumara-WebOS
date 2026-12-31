@@ -124,7 +124,7 @@ pub struct Profile {
 
 /// Whether two user ids are the same: Jellyfin writes them with and without
 /// dashes depending on the endpoint.
-fn same_id(a: &str, b: &str) -> bool {
+pub(crate) fn same_id(a: &str, b: &str) -> bool {
     let plain = |s: &str| s.replace('-', "").to_ascii_lowercase();
     plain(a) == plain(b)
 }
@@ -462,6 +462,38 @@ impl Connection {
         Ok(())
     }
 
+    /// [`Self::check_server`] for a server this device already uses. The one
+    /// that hosts Lumara Web isn't listed: it's always the answer there.
+    pub async fn check_known_server(&mut self, address: &str) -> CoreResult<()> {
+        let hosted = lumara_platform::hosted::hosted_server().is_some();
+        self.check_server(address, !hosted).await
+    }
+
+    /// Gets the sign-in screen ready for a saved person whose sign-in this
+    /// device no longer has.
+    pub async fn ask_for(&mut self, account: &Account) -> CoreResult<()> {
+        self.check_known_server(&account.server_url).await?;
+        let who = self.pending.peek().as_ref().and_then(|p| {
+            let same = |w: &&Profile| w.saved.as_ref().is_some_and(|a| a.key() == account.key());
+            p.profiles.iter().find(same).cloned()
+        });
+        self.chosen.set(who);
+        Ok(())
+    }
+
+    /// Stops the music before someone else takes over: it plays with the
+    /// sign-in of whoever started it, and the server should hear that it ended
+    /// from them.
+    fn stop_music(&self, next: Option<&Account>) {
+        let leaving = self.active.peek().as_ref().map(Account::key);
+        if leaving.is_some()
+            && leaving != next.map(Account::key)
+            && let Some(music) = try_consume_context::<crate::music::MusicPlayer>()
+        {
+            music.stop();
+        }
+    }
+
     /// Removes a server from this device, with every sign-in saved for it and
     /// what Lumara kept here for those people. Nothing changes on the server.
     pub async fn forget_server(&mut self, server_id: &str) {
@@ -550,11 +582,51 @@ impl Connection {
         self.accounts.set(list);
         self.pending.set(None);
         let client = self.active_client(p.url, session)?;
+        self.stop_music(Some(&account));
         self.set_server(Some(client));
         self.active.set(Some(account));
         self.status.set(Status::Ready);
         self.persist();
         Ok(())
+    }
+
+    /// Gives back a sign-in the server just made that isn't wanted: someone
+    /// other than the person who was chosen approved the Quick Connect code.
+    ///
+    /// Signing the same person in again on the same device ends their earlier
+    /// sign-in there (Jellyfin's rule), so if they're saved here the new token
+    /// takes the old one's place. Otherwise the server forgets it.
+    pub async fn decline_sign_in(mut self, session: Session) {
+        let same = |a: &Account| {
+            a.server_id == session.server_id
+                && a.user_id == session.user_id
+                && a.device_id == session.device_id
+        };
+        let url = self.pending.peek().as_ref().map(|p| p.url.clone());
+        if self.accounts.peek().iter().any(same) {
+            let key = token_key(&session.server_id, &session.user_id);
+            let vault = self.vault.peek().clone();
+            let _ = vault.put(&key, &session.token).await;
+            let plain = self.plain.peek().clone();
+            if let Some(plain) = plain
+                && matches!(plain.get(&key).await, Ok(Some(_)))
+            {
+                let _ = plain.put(&key, &session.token).await;
+            }
+            // They may still be the one signed in behind this screen.
+            if self.active.peek().as_ref().is_some_and(same)
+                && let Some(url) = url
+                && let Ok(client) = self.active_client(url, session)
+            {
+                self.set_server(Some(client));
+            }
+            return;
+        }
+        if let Some(url) = url
+            && let Ok(client) = make_client(url, Some(session))
+        {
+            let _ = client.sign_out().await;
+        }
     }
 
     /// Switches to a saved account.
@@ -583,6 +655,7 @@ impl Connection {
             token,
         };
         let client = self.active_client(url, session)?;
+        self.stop_music(Some(account));
         self.set_server(Some(client));
         self.active.set(Some(account.clone()));
         self.status.set(Status::Ready);
@@ -592,6 +665,7 @@ impl Connection {
 
     /// Signs out of the active account and forgets it on this device.
     pub async fn sign_out(&mut self) {
+        self.stop_music(None);
         let server = self.server();
         if let Some(s) = server {
             let _ = s.sign_out().await;
